@@ -42,7 +42,7 @@ const char* type_name(backup::EntryType type) {
 
 void print_usage(std::ostream& output) {
     output
-        << "BackupMaster 0.5.0\nUsage:\n"
+        << "BackupMaster 0.6.0\nUsage:\n"
         << "  backup-master backup <source> [archive.bkm] [filters] "
            "[--encrypt [--password-stdin]]\n"
         << "  backup-master restore <archive.bkm> <destination> "

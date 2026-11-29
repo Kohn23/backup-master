@@ -1,4 +1,4 @@
-# BackupMaster 系统设计（v0.5.0）
+# BackupMaster 系统设计（v0.6.0）
 
 ## 模块职责
 
@@ -10,16 +10,19 @@
 - `metadata`：Windows 时间、属性、owner、primary group 和 DACL 的捕获、编码与恢复。
 - `symlink` 与 `special_files`：符号链接、目录联接、文件 ID 和硬链接的平台操作。
 - `manifest`：重复路径、父子关系、引用类型、目标存在性和引用环校验。
+- `gui_main`：Windows 原生窗口、路径选择、后台任务与状态日志；直接调用核心 API。
 
 ```mermaid
 flowchart LR
     CLI --> Service[ArchiveService]
+    GUI --> Service
     Service --> Scanner
     Scanner --> Filter
     Scanner --> Metadata
     Scanner --> Links[Symlink / Junction / Hardlink]
     Service --> Format[Archive format v1-v4]
     Service --> Compression[RLE codec]
+    Service --> Crypto[v5 authenticated stream]
     Format --> Manifest
     Service --> Metadata
     Service --> Links
@@ -30,21 +33,57 @@ classDiagram
     class ArchiveService {
       +backup(source, options)
       +restore(archive, destination, options)
-      +list(archive)
-      +verify(archive)
+      +list(archive, password)
+      +verify(archive, password)
     }
     class BackupOptions {
       +archive
       +filter
       +preserve_metadata
+      +password
     }
     class RestoreOptions {
       +metadata_mode
+      +password
     }
     ArchiveService ..> BackupOptions
     ArchiveService ..> RestoreOptions
     ArchiveService ..> CompressionCodec
+    ArchiveService ..> CryptoStream
 ```
+
+## 任务时序与异常策略
+
+GUI 在界面线程读取参数，工作线程调用 `ArchiveService`；完成后用窗口消息把结果
+交回界面线程，追加日志并停止不定进度条。任务执行期间禁用四个操作按钮，且禁止
+关闭窗口，避免工作线程访问已经销毁的窗口。GUI 的错误由工作线程捕获并显示；
+归档行为和回滚语义仍由核心层决定。
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant CLI
+    participant Service as ArchiveService
+    participant Scanner
+    participant Codec as Format/RLE/Crypto
+    User->>CLI: backup source options
+    CLI->>Service: backup(source, options)
+    Service->>Scanner: scan and filter
+    Scanner-->>Service: sorted entries
+    Service->>Codec: write header and entries
+    Codec-->>Service: finalized archive
+    Service-->>CLI: archive path
+    CLI-->>User: result or contextual error
+```
+
+备份在输出前检查源目录、归档位置及重名。扫描完成后写入归档；任一编码、读取或
+文件系统失败都关闭流并删除未完成归档。恢复先读取并验证清单，随后创建目标，
+`RestoreGuard` 记录目标是否预先存在；任何核心数据或严格元数据错误都清理本次
+创建的内容。尽力模式仅将元数据应用失败写入 `RestoreResult.warnings`。
+
+归档输入按外层魔数分流：`BKMASTR1` 进入 v1–v4 解析器；`BKMENC01` 在认证
+解密后将内部 v4 流交给同一解析器。加密归档的 `list` 必须读取全部记录才能确认
+结束标签与尾随字节，普通归档的 `list` 可以跳过普通文件载荷。
 
 ## v3 数据布局
 

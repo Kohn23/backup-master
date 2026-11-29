@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(BackupMaster VERSION 0.5.0 LANGUAGES CXX)
+project(BackupMaster VERSION 0.6.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -34,6 +34,17 @@ endif()
 add_executable(backup-master src/main.cpp)
 target_link_libraries(backup-master PRIVATE backup_core)
 target_include_directories(backup-master PRIVATE src)
+
+if(WIN32)
+    add_executable(backup-master-gui WIN32 src/gui_main.cpp)
+    target_link_libraries(backup-master-gui PRIVATE backup_core comctl32 comdlg32 shell32)
+    if(MSVC)
+        target_compile_options(backup-master-gui PRIVATE /W4 /permissive-)
+    else()
+        target_compile_options(backup-master-gui PRIVATE -Wall -Wextra -Wpedantic -municode)
+        target_link_options(backup-master-gui PRIVATE -municode)
+    endif()
+endif()
 
 include(CTest)
 if(BUILD_TESTING)

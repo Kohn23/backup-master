@@ -1,6 +1,9 @@
 # BackupMaster
 
-BackupMaster 是《软件开发综合实验》的数据备份项目。当前版本 `0.5.0`
+课程交付文档：[需求说明](docs/requirements.md)、[系统设计](docs/system-design.md)、
+[测试报告](docs/test-report.md)、[需求追踪表](docs/traceability.md)。
+
+BackupMaster 是《软件开发综合实验》的数据备份项目。当前版本 `0.6.0`
 实现自动 RLE 压缩和可选密码加密的单文件归档，包含 `backup`、`restore`、`list` 和
 `verify` 四个命令。Windows 下支持文件/目录符号链接、目录联接、硬链接、
 属主、DACL、文件属性和四类时间，并支持组合筛选备份内容。
@@ -34,7 +37,15 @@ Release 构建：
 ./build.ps1 -Configuration Release
 ```
 
-生成的程序位于 `build-mingw/backup-master.exe`。
+生成的 CLI 与 Windows GUI 分别位于 `build-mingw/backup-master.exe` 和
+`build-mingw/backup-master-gui.exe`。运行 `./package.ps1` 可生成含可执行文件、
+MinGW 运行库、源码、构建脚本和文档的 Release ZIP，输出到 `dist/`。
+
+GUI 可设置源目录、归档、恢复目录、名字 glob 和可选密码，并执行备份、恢复、
+列表、校验。任务在后台运行，窗口显示运行状态与日志；当前尚无取消按钮和精确
+进度百分比。恢复元数据采用默认 `best-effort` 模式。GUI 不会覆盖已有归档。
+答辩材料位于 `dist/BackupMaster-0.6.0-defense.pptx` 与
+`dist/BackupMaster-0.6.0-demo.mp4`；视频为根据真实 CLI 输出制作的静音字幕演示。
 
 ## 使用
 
@@ -140,6 +151,6 @@ AES-GCM 标签认证归档数据。
   目录联接只能在 Windows 上恢复。
 - 设备文件以及符号链接、目录联接之外的重解析点不受支持。
 - 筛选和归档路径匹配区分大小写，包括 Windows。
-- 尚未实现增量备份和 GUI。
+- 尚未实现增量备份、定时备份和实时备份。
 - 备份过程中若源文件发生变化，任务会失败并删除未完成归档。
 - 归档输出必须位于源目录之外；包含源树内输出的备份请求会失败。
