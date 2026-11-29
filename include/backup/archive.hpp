@@ -85,12 +85,14 @@ struct BackupOptions {
     BackupFilter filter;
     bool preserve_metadata{true};
     JunctionPolicy junction_policy{JunctionPolicy::archive_internal_only};
+    std::string password;
 };
 
 enum class MetadataRestoreMode { best_effort, strict, none };
 
 struct RestoreOptions {
     MetadataRestoreMode metadata{MetadataRestoreMode::best_effort};
+    std::string password;
 };
 
 struct RestoreResult {
@@ -120,9 +122,11 @@ public:
                           const RestoreOptions& options = {}) const;
 
     [[nodiscard]] std::vector<EntryInfo>
-    list(const std::filesystem::path& archive) const;
+    list(const std::filesystem::path& archive,
+         const std::string& password = {}) const;
 
-    void verify(const std::filesystem::path& archive) const;
+    void verify(const std::filesystem::path& archive,
+                const std::string& password = {}) const;
 };
 
 }  // namespace backup

@@ -3,6 +3,7 @@
 #include "archive_internal.hpp"
 #include "backup/symlink.hpp"
 #include "compression.hpp"
+#include "crypto.hpp"
 #include "metadata.hpp"
 #include "special_files.hpp"
 
@@ -67,8 +68,11 @@ fs::path make_default_archive_path() {
 }
 
 std::vector<EntryInfo> read_manifest(const fs::path& archive,
-                                     bool verify_file_data) {
-    auto input = open_archive(archive);
+                                     bool verify_file_data,
+                                     const std::string& password) {
+    verify_file_data = verify_file_data || crypto::is_encrypted(archive);
+    auto source = crypto::open_input(archive, password);
+    auto& input = *source;
     const auto header = read_header(input);
     std::vector<EntryInfo> entries;
     entries.reserve(static_cast<std::size_t>(header.entry_count));
@@ -186,11 +190,18 @@ fs::path ArchiveService::backup(const fs::path& source,
         }
     }
 
-    std::ofstream output(archive, std::ios::binary | std::ios::trunc);
-    if (!output) {
-        fail("cannot create archive: " + portable_path(archive));
-    }
+    std::ofstream plain_output;
+    std::unique_ptr<crypto::EncryptedOutput> encrypted_output;
     try {
+        if (options.password.empty()) {
+            plain_output.open(archive, std::ios::binary | std::ios::trunc);
+            if (!plain_output) fail("cannot create archive: " + portable_path(archive));
+        } else {
+            encrypted_output = std::make_unique<crypto::EncryptedOutput>(
+                archive, options.password);
+        }
+        std::ostream& output = encrypted_output ? encrypted_output->stream()
+                                                : plain_output;
         write_header(output, entries.size());
         for (auto entry : entries) {
             const auto metadata_checksum =
@@ -246,12 +257,15 @@ fs::path ArchiveService::backup(const fs::path& source,
                 }
             }
         }
-        output.close();
-        if (!output) {
-            fail("failed to finalize archive");
+        if (encrypted_output) {
+            encrypted_output->finish();
+        } else {
+            plain_output.close();
+            if (!plain_output) fail("failed to finalize archive");
         }
     } catch (...) {
-        output.close();
+        plain_output.close();
+        encrypted_output.reset();
         std::error_code ignored;
         fs::remove(archive, ignored);
         throw;
@@ -259,12 +273,14 @@ fs::path ArchiveService::backup(const fs::path& source,
     return archive;
 }
 
-std::vector<EntryInfo> ArchiveService::list(const fs::path& archive) const {
-    return read_manifest(archive, false);
+std::vector<EntryInfo> ArchiveService::list(const fs::path& archive,
+                                             const std::string& password) const {
+    return read_manifest(archive, false, password);
 }
 
-void ArchiveService::verify(const fs::path& archive) const {
-    static_cast<void>(read_manifest(archive, true));
+void ArchiveService::verify(const fs::path& archive,
+                            const std::string& password) const {
+    static_cast<void>(read_manifest(archive, true, password));
 }
 
 RestoreResult ArchiveService::restore(const fs::path& archive,
@@ -274,7 +290,7 @@ RestoreResult ArchiveService::restore(const fs::path& archive,
     if (destination_existed && !fs::is_empty(destination)) {
         fail("destination must not exist or must be empty");
     }
-    const auto manifest = read_manifest(archive, false);
+    const auto manifest = read_manifest(archive, false, options.password);
 
     std::error_code error;
     fs::create_directories(destination, error);
@@ -292,7 +308,8 @@ RestoreResult ArchiveService::restore(const fs::path& archive,
     std::vector<EntryInfo> restored_entries;
     restored_entries.reserve(manifest.size());
 
-    auto input = open_archive(archive);
+    auto source = crypto::open_input(archive, options.password);
+    auto& input = *source;
     const auto header = read_header(input);
     for (std::uint64_t i = 0; i < header.entry_count; ++i) {
         auto entry = read_entry_header(input, header.version);

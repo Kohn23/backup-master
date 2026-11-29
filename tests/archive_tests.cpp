@@ -37,6 +37,29 @@ std::string read_file(const fs::path& path) {
     return {std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
 }
 
+#ifdef _WIN32
+void write_crypto_vector(const fs::path& path) {
+    // Generated independently with Python hashlib.pbkdf2_hmac and
+    // cryptography AESGCM from a one-entry v4 archive.
+    constexpr char kHex[] =
+        "424b4d454e43303105000000c0270900000102030405060708090a0b0c0d0e0f"
+        "10111213000001004800000036323ab592fe58053da886e460c3ee66a9d90078"
+        "bfa0900ac3f7425009ea412dc5770a9198f156253c7d442a024a57db485911"
+        "a5e46343aca6b43cdb21d099be3db82b71561f3b4f268e6367faae719dfab"
+        "60ae7f4b50a7700000000ee4971cfbc976a9d4539a004e4743dfd";
+    auto hex_digit = [](char value) -> unsigned {
+        if (value >= '0' && value <= '9') return value - '0';
+        return value - 'a' + 10U;
+    };
+    std::ofstream output(path, std::ios::binary);
+    for (std::size_t index = 0; kHex[index] != '\0'; index += 2) {
+        output.put(static_cast<char>((hex_digit(kHex[index]) << 4U) |
+                                     hex_digit(kHex[index + 1])));
+    }
+    require(static_cast<bool>(output), "cannot write crypto test vector");
+}
+#endif
+
 template <typename UInt>
 void write_unsigned(std::ostream& output, UInt value) {
     for (std::size_t i = 0; i < sizeof(UInt); ++i) {
@@ -344,6 +367,131 @@ int main() {
 
         const auto restore_result = service.restore(archive, restored);
         static_cast<void>(restore_result);
+#ifdef _WIN32
+        const auto vector_archive = root / "independent-vector.bkm";
+        write_crypto_vector(vector_archive);
+        service.verify(vector_archive, "independent vector password");
+        require(service.list(vector_archive, "independent vector password").size() == 1,
+                "independent crypto vector manifest differs");
+        backup::RestoreOptions vector_restore_options;
+        vector_restore_options.password = "independent vector password";
+        vector_restore_options.metadata = backup::MetadataRestoreMode::none;
+        service.restore(vector_archive, root / "vector-restored",
+                        vector_restore_options);
+        require(read_file(root / "vector-restored" / "fixture.txt") == "vector\n",
+                "independent crypto vector content differs");
+
+        backup::BackupOptions encrypted_options;
+        encrypted_options.archive = root / "encrypted.bkm";
+        encrypted_options.password = "test passphrase for archive";
+        service.backup(source, encrypted_options);
+        backup::BackupOptions second_encrypted_options = encrypted_options;
+        second_encrypted_options.archive = root / "encrypted-second.bkm";
+        service.backup(source, second_encrypted_options);
+        require(read_file(encrypted_options.archive) !=
+                    read_file(second_encrypted_options.archive),
+                "encrypted archives reused salt or nonce prefix");
+        require(read_file(encrypted_options.archive).find("hello.txt") ==
+                    std::string::npos,
+                "encrypted archive exposes a file name");
+        service.verify(encrypted_options.archive, encrypted_options.password);
+        require(service.list(encrypted_options.archive,
+                             encrypted_options.password).size() == 5,
+                "encrypted list did not read all entries");
+        require_throws([&] { service.verify(encrypted_options.archive); },
+                       "encrypted archive did not require a password");
+        require_throws(
+            [&] { service.verify(encrypted_options.archive, "wrong password"); },
+            "encrypted archive accepted a wrong password");
+        backup::RestoreOptions encrypted_restore_options;
+        encrypted_restore_options.password = encrypted_options.password;
+        encrypted_restore_options.metadata =
+            backup::MetadataRestoreMode::none;
+        service.restore(encrypted_options.archive, root / "encrypted-restored",
+                        encrypted_restore_options);
+        require(read_file(root / "encrypted-restored" / "hello.txt") ==
+                    "hello\n", "encrypted archive did not restore content");
+
+        const auto tampered_archive = root / "tampered-encrypted.bkm";
+        fs::copy_file(encrypted_options.archive, tampered_archive);
+        {
+            std::fstream tampered(tampered_archive,
+                                  std::ios::binary | std::ios::in | std::ios::out);
+            tampered.seekg(50);
+            const char changed = static_cast<char>(tampered.get() ^ 1);
+            tampered.seekp(50);
+            tampered.put(changed);
+        }
+        require_throws(
+            [&] { service.verify(tampered_archive, encrypted_options.password); },
+            "encrypted archive accepted tampered ciphertext");
+        const auto truncated_encrypted = root / "truncated-encrypted.bkm";
+        fs::copy_file(encrypted_options.archive, truncated_encrypted);
+        fs::resize_file(truncated_encrypted,
+                        fs::file_size(truncated_encrypted) - 1);
+        require_throws(
+            [&] { service.verify(truncated_encrypted, encrypted_options.password); },
+            "encrypted archive accepted a truncated final tag");
+        const auto altered_header = root / "altered-header.bkm";
+        fs::copy_file(encrypted_options.archive, altered_header);
+        {
+            std::fstream altered(altered_header,
+                                 std::ios::binary | std::ios::in | std::ios::out);
+            altered.seekp(16);
+            altered.put('x');
+        }
+        require_throws(
+            [&] { service.verify(altered_header, encrypted_options.password); },
+            "encrypted archive accepted an altered header");
+        const auto trailing_encrypted = root / "trailing-encrypted.bkm";
+        fs::copy_file(encrypted_options.archive, trailing_encrypted);
+        std::ofstream(trailing_encrypted, std::ios::binary | std::ios::app)
+            .put('x');
+        require_throws(
+            [&] { service.verify(trailing_encrypted, encrypted_options.password); },
+            "encrypted archive accepted trailing data");
+
+        const auto large_encrypted_source = root / "large-encrypted-source";
+        fs::create_directories(large_encrypted_source);
+        std::string large_content;
+        large_content.reserve(150000);
+        for (std::size_t i = 0; i < 150000; ++i) {
+            large_content.push_back(static_cast<char>(i % 251));
+        }
+        std::ofstream(large_encrypted_source / "large.bin", std::ios::binary)
+            .write(large_content.data(),
+                   static_cast<std::streamsize>(large_content.size()));
+        backup::BackupOptions large_encrypted_options;
+        large_encrypted_options.archive = root / "large-encrypted.bkm";
+        large_encrypted_options.password = encrypted_options.password;
+        service.backup(large_encrypted_source, large_encrypted_options);
+        service.verify(large_encrypted_options.archive,
+                       large_encrypted_options.password);
+        const auto later_block_corrupt = root / "later-block-corrupt.bkm";
+        fs::copy_file(large_encrypted_options.archive, later_block_corrupt);
+        {
+            std::fstream altered(later_block_corrupt,
+                                 std::ios::binary | std::ios::in | std::ios::out);
+            altered.seekg(65610);
+            const char changed = static_cast<char>(altered.get() ^ 1);
+            altered.seekp(65610);
+            altered.put(changed);
+        }
+        const auto failed_encrypted_restore = root / "failed-encrypted-restore";
+        require_throws(
+            [&] {
+                service.restore(later_block_corrupt, failed_encrypted_restore,
+                                encrypted_restore_options);
+            }, "restore accepted a corrupted later encrypted record");
+        require(!fs::exists(failed_encrypted_restore),
+                "failed encrypted restore left a destination");
+#else
+        const auto unsupported_encrypted = root / "unsupported-encrypted.bkm";
+        std::ofstream(unsupported_encrypted, std::ios::binary)
+            .write("BKMENC01", 8);
+        require_throws([&] { service.verify(unsupported_encrypted, "password"); },
+                       "Linux unexpectedly accepted an encrypted archive");
+#endif
 #ifdef _WIN32
         const auto* archived_hello = find_entry(entries, "hello.txt");
         std::error_code restored_metadata_error;

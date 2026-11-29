@@ -1,4 +1,4 @@
-# BackupMaster 测试报告（v0.4.0）
+# BackupMaster 测试报告（v0.5.0）
 
 ## 范围与追踪
 
@@ -10,6 +10,7 @@
 | R-04 | 危险路径、未知类型和版本、异常元数据、截断、校验失败、尾随数据、畸形 RLE |
 | R-05 | 恢复数据错误回滚；元数据 best-effort、strict、none 模式 |
 | R-06 | 手工构造的旧版归档与 v4 往返 |
+| R-07 | 加密往返、随机盐差异、错误密码、缺少密码、头部和后续块篡改、截断、尾随数据及 CLI 标准输入密码流程 |
 
 自动测试位于 `tests/archive_tests.cpp`，由 `build.ps1` 调用 CTest。测试在唯一系统临时
 目录中运行。Windows 符号链接创建测试在没有相应权限时跳过；其余类型按平台能力测试。
@@ -22,3 +23,5 @@
 - Ubuntu WSL Debug：CMake 编译和 CTest 全部通过；Windows 与 WSL 文件时钟略有偏差，
   Make 提示 clock skew，未出现 C++ 编译告警。
 - CLI：对 `docs` 执行 backup、verify、list、restore，并逐文件比较 SHA-256，结果一致。
+- Windows 加密 CLI：使用 `--password-stdin` 完成 backup、verify、list、restore，
+  恢复内容逐文件哈希一致。

@@ -1,6 +1,7 @@
 #include "backup/archive.hpp"
 
 #include "metadata.hpp"
+#include "crypto.hpp"
 
 #include <cctype>
 #include <cstdint>
@@ -10,6 +11,9 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 namespace {
 
@@ -38,12 +42,13 @@ const char* type_name(backup::EntryType type) {
 
 void print_usage(std::ostream& output) {
     output
-        << "BackupMaster 0.4.0\nUsage:\n"
-        << "  backup-master backup <source> [archive.bkm] [filters]\n"
+        << "BackupMaster 0.5.0\nUsage:\n"
+        << "  backup-master backup <source> [archive.bkm] [filters] "
+           "[--encrypt [--password-stdin]]\n"
         << "  backup-master restore <archive.bkm> <destination> "
-           "[--metadata best-effort|strict|none]\n"
-        << "  backup-master list <archive.bkm>\n"
-        << "  backup-master verify <archive.bkm>\n\n"
+           "[--metadata best-effort|strict|none] [--password-stdin]\n"
+        << "  backup-master list <archive.bkm> [--password-stdin]\n"
+        << "  backup-master verify <archive.bkm> [--password-stdin]\n\n"
         << "Backup filters (repeatable where noted):\n"
         << "  --include-path <glob>  --exclude-path <glob>  --name <glob>\n"
         << "  --type <file|directory|file-symlink|directory-symlink|"
@@ -165,14 +170,89 @@ std::uint64_t parse_size(const std::string& value) {
     return number * multiplier;
 }
 
+void clear_secret(std::string& value) noexcept {
+#ifdef _WIN32
+    if (!value.empty()) SecureZeroMemory(value.data(), value.size());
+#else
+    volatile char* bytes = value.empty() ? nullptr : &value[0];
+    for (std::size_t index = 0; index < value.size(); ++index) bytes[index] = 0;
+#endif
+}
+
+class PasswordGuard {
+public:
+    explicit PasswordGuard(std::string& password) : password_(password) {}
+    ~PasswordGuard() { clear_secret(password_); }
+private:
+    std::string& password_;
+};
+
+std::string read_password(bool from_stdin, bool confirm) {
+    const auto read_line = [&](const char* label) {
+        if (!from_stdin) std::cerr << label << std::flush;
+#ifdef _WIN32
+        const HANDLE console = GetStdHandle(STD_INPUT_HANDLE);
+        DWORD original_mode = 0;
+        const bool hidden = !from_stdin &&
+                            GetConsoleMode(console, &original_mode);
+        if (!from_stdin && !hidden) {
+            throw UsageError("use --password-stdin when input is redirected");
+        }
+        if (hidden && !SetConsoleMode(console, original_mode & ~ENABLE_ECHO_INPUT)) {
+            throw std::runtime_error("cannot disable password echo");
+        }
+#endif
+        std::string value;
+        const bool success = static_cast<bool>(std::getline(std::cin, value));
+#ifdef _WIN32
+        if (hidden) {
+            SetConsoleMode(console, original_mode);
+            std::cerr << '\n';
+        }
+#endif
+        if (!success || value.empty()) throw UsageError("password is required");
+        return value;
+    };
+    auto password = read_line("Password: ");
+    if (confirm && !from_stdin) {
+        auto confirmation = read_line("Confirm password: ");
+        const bool matches = confirmation == password;
+        clear_secret(confirmation);
+        if (!matches) {
+            clear_secret(password);
+            throw UsageError("passwords do not match");
+        }
+    }
+    return password;
+}
+
+std::string archive_password(const std::filesystem::path& archive,
+                             bool from_stdin) {
+    if (!backup::crypto::is_encrypted(archive)) {
+        if (from_stdin) throw UsageError("--password-stdin requires an encrypted archive");
+        return {};
+    }
+    return read_password(from_stdin, false);
+}
+
 backup::BackupOptions parse_backup_options(int argc, char* argv[]) {
     backup::BackupOptions options;
+    bool encrypt = false;
+    bool password_stdin = false;
     int index = 3;
     if (index < argc && std::string(argv[index]).rfind("--", 0) != 0) {
         options.archive = argv[index++];
     }
     for (; index < argc; ++index) {
         const std::string option = argv[index];
+        if (option == "--encrypt") {
+            encrypt = true;
+            continue;
+        }
+        if (option == "--password-stdin") {
+            password_stdin = true;
+            continue;
+        }
         const auto value = require_value(argc, argv, index, option);
         if (option == "--include-path") options.filter.include_paths.push_back(value);
         else if (option == "--exclude-path") options.filter.exclude_paths.push_back(value);
@@ -193,13 +273,21 @@ backup::BackupOptions parse_backup_options(int argc, char* argv[]) {
         *options.filter.minimum_size > *options.filter.maximum_size) {
         throw UsageError("--min-size must not exceed --max-size");
     }
+    if (password_stdin && !encrypt) throw UsageError("--password-stdin requires --encrypt");
+    if (encrypt) options.password = read_password(password_stdin, true);
     return options;
 }
 
-backup::RestoreOptions parse_restore_options(int argc, char* argv[]) {
+backup::RestoreOptions parse_restore_options(int argc, char* argv[],
+                                              const std::filesystem::path& archive) {
     backup::RestoreOptions options;
+    bool password_stdin = false;
     for (int index = 4; index < argc; ++index) {
         const std::string option = argv[index];
+        if (option == "--password-stdin") {
+            password_stdin = true;
+            continue;
+        }
         if (option != "--metadata") {
             throw UsageError("unknown restore option: " + option);
         }
@@ -214,7 +302,16 @@ backup::RestoreOptions parse_restore_options(int argc, char* argv[]) {
             throw UsageError("unknown metadata mode: " + value);
         }
     }
+    options.password = archive_password(archive, password_stdin);
     return options;
+}
+
+std::string parse_read_password(int argc, char* argv[]) {
+    if (argc == 3) return archive_password(argv[2], false);
+    if (argc == 4 && std::string(argv[3]) == "--password-stdin") {
+        return archive_password(argv[2], true);
+    }
+    throw UsageError("invalid command or argument count");
 }
 
 }  // namespace
@@ -228,22 +325,27 @@ int main(int argc, char* argv[]) {
         const std::string command = argv[1];
         const backup::ArchiveService service;
         if (command == "backup" && argc >= 3) {
-            const auto archive =
-                service.backup(argv[2], parse_backup_options(argc, argv));
+            auto options = parse_backup_options(argc, argv);
+            PasswordGuard guard(options.password);
+            const auto archive = service.backup(argv[2], options);
             std::cout << "Backup created: " << archive.string() << '\n';
             return 0;
         }
         if (command == "restore" && argc >= 4) {
+            auto options = parse_restore_options(argc, argv, argv[2]);
+            PasswordGuard guard(options.password);
             const auto result = service.restore(
-                argv[2], argv[3], parse_restore_options(argc, argv));
+                argv[2], argv[3], options);
             for (const auto& warning : result.warnings) {
                 std::cerr << "Warning: " << warning << '\n';
             }
             std::cout << "Archive restored to: " << argv[3] << '\n';
             return 0;
         }
-        if (command == "list" && argc == 3) {
-            const auto entries = service.list(argv[2]);
+        if (command == "list" && argc >= 3) {
+            auto password = parse_read_password(argc, argv);
+            PasswordGuard guard(password);
+            const auto entries = service.list(argv[2], password);
             std::cout << std::left << std::setw(10) << "TYPE" << std::right
                       << std::setw(12) << "SIZE" << "  " << std::left
                       << std::setw(28) << "MODIFIED" << std::setw(46)
@@ -268,8 +370,10 @@ int main(int argc, char* argv[]) {
             std::cout << entries.size() << " entries\n";
             return 0;
         }
-        if (command == "verify" && argc == 3) {
-            service.verify(argv[2]);
+        if (command == "verify" && argc >= 3) {
+            auto password = parse_read_password(argc, argv);
+            PasswordGuard guard(password);
+            service.verify(argv[2], password);
             std::cout << "Archive is valid: " << argv[2] << '\n';
             return 0;
         }

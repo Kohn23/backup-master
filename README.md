@@ -1,7 +1,7 @@
 # BackupMaster
 
-BackupMaster 是《软件开发综合实验》的数据备份项目。当前版本 `0.4.0`
-实现自动 RLE 压缩、无加密的单文件归档，包含 `backup`、`restore`、`list` 和
+BackupMaster 是《软件开发综合实验》的数据备份项目。当前版本 `0.5.0`
+实现自动 RLE 压缩和可选密码加密的单文件归档，包含 `backup`、`restore`、`list` 和
 `verify` 四个命令。Windows 下支持文件/目录符号链接、目录联接、硬链接、
 属主、DACL、文件属性和四类时间，并支持组合筛选备份内容。
 
@@ -15,7 +15,7 @@ BackupMaster 是《软件开发综合实验》的数据备份项目。当前版�
 | CMake | 构建与测试编排 | 3.20+ |
 | G++/MinGW-w64 | Windows 编译器 | 支持 C++17 |
 | CTest | 自动运行测试 | 随 CMake 提供 |
-| Windows API | 重解析点、硬链接、安全描述符和文件时间 | Windows 系统自带 |
+| Windows API | 重解析点、硬链接、安全描述符、文件时间与 CNG 加密 | Windows 系统自带 |
 
 运行时不依赖第三方动态库。当前开发环境已具备 CMake 4.2、G++ 14.2 和
 GNU Make 4.4，因此无需额外下载安装。
@@ -42,6 +42,9 @@ Release 构建：
 # 将目录备份为一个归档文件；为防误覆盖，归档文件必须不存在
 ./build-mingw/backup-master.exe backup <源目录> [归档文件.bkm]
 
+# Windows：交互输入并确认密码，生成加密归档
+./build-mingw/backup-master.exe backup data secret.bkm --encrypt
+
 # 组合筛选；同类条件为“或”，不同类条件为“且”
 ./build-mingw/backup-master.exe backup data selected.bkm `
   --include-path "docs/**" --name "*.txt" `
@@ -58,6 +61,12 @@ Release 构建：
 ./build-mingw/backup-master.exe restore <归档文件.bkm> <目标目录> `
   [--metadata best-effort|strict|none]
 ```
+
+加密归档的 `list`、`verify`、`restore` 会提示输入密码；自动化可在各命令末尾使用
+`--password-stdin` 从标准输入读取一行密码。备份时配合 `--encrypt --password-stdin`。
+密码按 UTF-8 字节处理，允许 1–4096 字节；请妥善保存，遗忘后无法恢复归档。
+不要把密码写在命令参数中。Linux 当前可以读取旧版和未加密 v4 归档，加密归档返回
+明确的不支持错误。
 
 命令成功返回 `0`，参数错误返回 `2`，归档、文件系统或校验错误返回 `1`。
 
@@ -111,7 +120,19 @@ group 和 DACL 的自相对安全描述符，不保存 SACL。默认恢复模式
 内容成功恢复，无法应用的元数据输出警告；`strict` 将其视为失败并回滚，`none` 跳过
 元数据。符号链接创建仍可能需要开发者模式或相应权限。
 
-FNV-1a 用于发现意外损坏，不属于密码学安全哈希。后续加密版本会增加强完整性认证。
+FNV-1a 用于发现未加密归档的意外损坏，不属于密码学安全哈希；v5 加密封装通过
+AES-GCM 标签认证归档数据。
+
+## 加密归档 v5
+
+未加密归档继续写 v4。加密归档使用 `BKMENC01` 外层封装，完整的 v4 归档流在压缩后
+分块使用 AES-256-GCM 加密，路径、元数据与文件内容都不以明文保存。每份归档使用
+新的随机盐，PBKDF2-HMAC-SHA-256 以 600,000 次迭代派生密钥；每块具有独立认证
+标签，头部、顺序和结束标记均受认证。`list` 也会完整读取并认证加密流，因此比
+未加密归档的列表操作慢。密码错误、篡改、截断及尾随数据会使操作失败。
+
+加密保护不解决弱密码的离线猜测或整份旧归档被替换的问题。当前仅 Windows CNG
+提供加密实现，不引入第三方库；格式细节见 `docs/system-design.md`。
 
 ## 当前边界
 
@@ -119,6 +140,6 @@ FNV-1a 用于发现意外损坏，不属于密码学安全哈希。后续加密�
   目录联接只能在 Windows 上恢复。
 - 设备文件以及符号链接、目录联接之外的重解析点不受支持。
 - 筛选和归档路径匹配区分大小写，包括 Windows。
-- 尚未实现压缩、加密、增量备份和 GUI。
+- 尚未实现增量备份和 GUI。
 - 备份过程中若源文件发生变化，任务会失败并删除未完成归档。
 - 归档输出必须位于源目录之外；包含源树内输出的备份请求会失败。

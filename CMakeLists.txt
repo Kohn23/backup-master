@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(BackupMaster VERSION 0.4.0 LANGUAGES CXX)
+project(BackupMaster VERSION 0.5.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -10,6 +10,7 @@ add_library(backup_core
     src/archive_format.cpp
     src/archive_service.cpp
     src/compression.cpp
+    src/crypto.cpp
     src/filter.cpp
     src/manifest.cpp
     src/metadata.cpp
@@ -21,7 +22,7 @@ target_include_directories(backup_core PUBLIC include)
 target_include_directories(backup_core PRIVATE src)
 
 if(WIN32)
-    target_link_libraries(backup_core PRIVATE advapi32)
+    target_link_libraries(backup_core PRIVATE advapi32 bcrypt)
 endif()
 
 if(MSVC)
