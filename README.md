@@ -44,8 +44,9 @@ MinGW 运行库、源码、构建脚本和文档的 Release ZIP，输出到 `dis
 GUI 可设置源目录、归档、恢复目录、名字 glob 和可选密码，并执行备份、恢复、
 列表、校验。任务在后台运行，窗口显示运行状态与日志；当前尚无取消按钮和精确
 进度百分比。恢复元数据采用默认 `best-effort` 模式。GUI 不会覆盖已有归档。
-答辩材料位于 `dist/BackupMaster-0.6.0-defense.pptx` 与
-`dist/BackupMaster-0.6.0-demo.mp4`；视频为根据真实 CLI 输出制作的静音字幕演示。
+答辩材料位于 `dist/submission/BackupMaster-0.6.0-defense.pptx` 与
+`dist/submission/BackupMaster-0.6.0-demo.mp4`；最终视频为实际 GUI 操作录屏，
+展示加密备份、列表、校验和恢复，时长 154 秒，当前为静音版。
 
 ## 使用
 
