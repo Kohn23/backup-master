@@ -24,7 +24,7 @@ BackupMaster 是《软件开发综合实验》的数据备份项目。项目需�
 
 - 核心语言：C++17；后台核心逻辑不得改用脚本语言。
 - 构建系统：CMake 3.20+。
-- Windows 主开发环境：MinGW-w64 G++，由 `build.ps1` 显式选择。
+- Windows 主开发环境：MinGW-w64 G++，由 `scripts/build.ps1` 显式选择。
 - 测试：CTest；现有测试程序暂时只使用 C++ 标准库。
 - 核心代码优先使用 C++ 标准库，并保持 Windows/Linux 可移植性。
 - 不得在未说明理由和课程计分影响的情况下新增第三方库、外部程序或复制第三方实现。
@@ -41,7 +41,7 @@ BackupMaster 是《软件开发综合实验》的数据备份项目。项目需�
 - `src/main.cpp`：CLI 参数解析、用户输出和退出码；不要在这里实现核心归档逻辑。
 - `tests/`：单元及集成测试。
 - `CMakeLists.txt`：构建目标、编译选项和测试注册。
-- `build.ps1`：Windows 下可重复构建和测试的统一入口。
+- `scripts/build.ps1`：Windows 下可重复构建和测试的统一入口。
 - `README.md`：面向使用者的构建、命令和格式说明。
 - `course.md`：课程要求和评分依据，不应随意修改。
 
@@ -103,7 +103,7 @@ BackupMaster 是《软件开发综合实验》的数据备份项目。项目需�
 完成修改时必须：
 
 1. 确保当前测试已通过
-2. 在 PowerShell 中运行 `./build.ps1`，确保编译无警告且 CTest 全部通过。
+2. 在 PowerShell 中运行 `./scripts/build.ps1`，确保编译无警告且 CTest 全部通过。
 3. CLI 行为变更时进行真实端到端测试，并更新 `README.md`。
 4. 格式变更时增加旧格式/新格式、损坏输入和往返恢复测试。
 5. 检查 `git diff`，不覆盖无关改动，不提交生成目录和临时文件。

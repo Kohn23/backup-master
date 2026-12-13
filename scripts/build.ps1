@@ -5,10 +5,11 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$compiler = (Get-Command g++ -ErrorAction Stop).Source
-$buildDirectory = "build-mingw"
+$repoRoot = Split-Path -Parent $PSScriptRoot
+$compiler = (Get-Command g++ -ErrorAction Stop).Source -replace '\\', '/'
+$buildDirectory = Join-Path $repoRoot "build-mingw"
 
-cmake -S . -B $buildDirectory -G "MinGW Makefiles" `
+cmake -S $repoRoot -B $buildDirectory -G "MinGW Makefiles" `
     "-DCMAKE_CXX_COMPILER=$compiler" `
     "-DCMAKE_BUILD_TYPE=$Configuration"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
