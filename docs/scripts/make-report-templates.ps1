@@ -309,27 +309,33 @@ function Build-Skeleton {
         foreach ($style in @($doc.SelectNodes("//w:style[starts-with(w:name/@w:val,'heading ')]", $ns))) {
             $numPr = $style.SelectSingleNode('w:pPr/w:numPr', $ns)
             if ($numPr) { [void]$style.pPr.RemoveChild($numPr) }
+            $kn = $style.SelectSingleNode('w:pPr/w:keepNext', $ns)
+            if ($kn) { [void]$style.pPr.RemoveChild($kn) }
             $auto = $style.SelectSingleNode('w:autoRedefine', $ns)
             if ($auto) { [void]$style.RemoveChild($auto) }
         }
+
+        $h2 = $doc.SelectSingleNode("//w:style[@w:styleId='3']", $ns)
+        Replace-StylePPr $doc $ns $h2 '<w:keepLines/><w:spacing w:before="120" w:after="120" w:line="240" w:lineRule="auto"/><w:jc w:val="both"/><w:outlineLvl w:val="1"/>'
+        Replace-StyleRPr $doc $ns $h2 '<w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:eastAsia="宋体" w:cs="宋体"/><w:b/><w:bCs/><w:sz w:val="28"/><w:szCs w:val="28"/>'
 
         $h3 = $doc.SelectSingleNode("//w:style[@w:styleId='4']", $ns)
         $h1 = $doc.SelectSingleNode("//w:style[@w:styleId='2']", $ns)
         $keepNext = $h1.SelectSingleNode('w:pPr/w:keepNext', $ns)
         if ($keepNext) { [void]$h1.pPr.RemoveChild($keepNext) }
-        Replace-StylePPr $doc $ns $h3 '<w:keepNext/><w:keepLines/><w:spacing w:before="120" w:after="120" w:line="240" w:lineRule="auto"/><w:jc w:val="both"/><w:outlineLvl w:val="2"/>'
-        Replace-StyleRPr $doc $ns $h3 '<w:b/><w:bCs/><w:sz w:val="21"/><w:szCs w:val="21"/>'
+        Replace-StylePPr $doc $ns $h3 '<w:keepLines/><w:spacing w:before="120" w:after="120" w:line="240" w:lineRule="auto"/><w:jc w:val="both"/><w:outlineLvl w:val="2"/>'
+        Replace-StyleRPr $doc $ns $h3 '<w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:eastAsia="宋体" w:cs="宋体"/><w:b/><w:bCs/><w:sz w:val="24"/><w:szCs w:val="24"/>'
 
         $h4 = $doc.SelectSingleNode("//w:style[@w:styleId='5']", $ns)
-        Replace-StylePPr $doc $ns $h4 '<w:keepNext/><w:keepLines/><w:spacing w:before="120" w:after="120" w:line="240" w:lineRule="auto"/><w:jc w:val="both"/><w:outlineLvl w:val="3"/>'
+        Replace-StylePPr $doc $ns $h4 '<w:keepLines/><w:spacing w:before="120" w:after="120" w:line="240" w:lineRule="auto"/><w:jc w:val="both"/><w:outlineLvl w:val="3"/>'
         Replace-StyleRPr $doc $ns $h4 '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="宋体" w:cs="Times New Roman"/><w:b/><w:bCs/><w:sz w:val="21"/><w:szCs w:val="21"/>'
 
         $h5 = $doc.SelectSingleNode("//w:style[@w:styleId='6']", $ns)
-        Replace-StylePPr $doc $ns $h5 '<w:keepNext/><w:keepLines/><w:spacing w:before="120" w:after="120" w:line="240" w:lineRule="auto"/><w:jc w:val="both"/><w:outlineLvl w:val="4"/>'
+        Replace-StylePPr $doc $ns $h5 '<w:keepLines/><w:spacing w:before="120" w:after="120" w:line="240" w:lineRule="auto"/><w:jc w:val="both"/><w:outlineLvl w:val="4"/>'
         Replace-StyleRPr $doc $ns $h5 '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="宋体" w:cs="Times New Roman"/><w:b/><w:bCs/><w:sz w:val="21"/><w:szCs w:val="21"/>'
 
         $h6 = $doc.SelectSingleNode("//w:style[@w:styleId='7']", $ns)
-        Replace-StylePPr $doc $ns $h6 '<w:keepNext/><w:keepLines/><w:spacing w:before="60" w:after="60" w:line="240" w:lineRule="auto"/><w:jc w:val="both"/><w:outlineLvl w:val="5"/>'
+        Replace-StylePPr $doc $ns $h6 '<w:keepLines/><w:spacing w:before="60" w:after="60" w:line="240" w:lineRule="auto"/><w:jc w:val="both"/><w:outlineLvl w:val="5"/>'
         Replace-StyleRPr $doc $ns $h6 '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="宋体" w:cs="Times New Roman"/><w:b/><w:bCs/><w:sz w:val="21"/><w:szCs w:val="21"/>'
 
         $caption = $doc.SelectSingleNode("//w:style[@w:styleId='12']", $ns)
@@ -458,6 +464,11 @@ function Build-Style {
     Update-Part $Output 'word/styles.xml' {
         param($doc, $ns)
 
+        foreach ($style in @($doc.SelectNodes("//w:style[starts-with(w:name/@w:val,'heading ')]", $ns))) {
+            $keepNext = $style.SelectSingleNode('w:pPr/w:keepNext', $ns)
+            if ($keepNext) { [void]$style.pPr.RemoveChild($keepNext) }
+        }
+
         $oldDefaults = $doc.SelectSingleNode('//w:docDefaults', $ns)
         $fragment = $doc.CreateDocumentFragment()
         $fragment.InnerXml = @"
@@ -530,7 +541,7 @@ function Build-Style {
         Replace-StyleElement $doc $ns 'Heading1' @"
 <w:style xmlns:w="$W" w:type="paragraph" w:styleId="Heading1">
   <w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="BodyText"/><w:link w:val="Heading1Char"/><w:uiPriority w:val="9"/><w:qFormat/>
-  <w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before="340" w:after="330" w:line="578" w:lineRule="auto"/><w:jc w:val="left"/><w:outlineLvl w:val="0"/></w:pPr>
+  <w:pPr><w:keepLines/><w:spacing w:before="340" w:after="330" w:line="578" w:lineRule="auto"/><w:jc w:val="left"/><w:outlineLvl w:val="0"/></w:pPr>
   <w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="宋体" w:cs="Times New Roman"/><w:b/><w:bCs/><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr>
 </w:style>
 "@
@@ -538,23 +549,23 @@ function Build-Style {
         Replace-StyleElement $doc $ns 'Heading2' @"
 <w:style xmlns:w="$W" w:type="paragraph" w:styleId="Heading2">
   <w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:next w:val="BodyText"/><w:link w:val="Heading2Char"/><w:uiPriority w:val="9"/><w:qFormat/>
-  <w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before="260" w:after="260" w:line="416" w:lineRule="auto"/><w:jc w:val="both"/><w:outlineLvl w:val="1"/></w:pPr>
-  <w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:eastAsia="黑体" w:cs="Arial"/><w:b/><w:bCs/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr>
+  <w:pPr><w:keepLines/><w:spacing w:before="120" w:after="120" w:line="240" w:lineRule="auto"/><w:jc w:val="both"/><w:outlineLvl w:val="1"/></w:pPr>
+  <w:rPr><w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:eastAsia="宋体" w:cs="宋体"/><w:b/><w:bCs/><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr>
 </w:style>
 "@
 
         Replace-StyleElement $doc $ns 'Heading3' @"
 <w:style xmlns:w="$W" w:type="paragraph" w:styleId="Heading3">
   <w:name w:val="heading 3"/><w:basedOn w:val="Normal"/><w:next w:val="BodyText"/><w:link w:val="Heading3Char"/><w:uiPriority w:val="9"/><w:qFormat/>
-  <w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before="120" w:after="120" w:line="240" w:lineRule="auto"/><w:jc w:val="both"/><w:outlineLvl w:val="2"/></w:pPr>
-  <w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="宋体" w:cs="Times New Roman"/><w:b/><w:bCs/><w:sz w:val="21"/><w:szCs w:val="21"/></w:rPr>
+  <w:pPr><w:keepLines/><w:spacing w:before="120" w:after="120" w:line="240" w:lineRule="auto"/><w:jc w:val="both"/><w:outlineLvl w:val="2"/></w:pPr>
+  <w:rPr><w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:eastAsia="宋体" w:cs="宋体"/><w:b/><w:bCs/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr>
 </w:style>
 "@
 
         Replace-StyleElement $doc $ns 'Heading4' @"
 <w:style xmlns:w="$W" w:type="paragraph" w:styleId="Heading4">
   <w:name w:val="heading 4"/><w:basedOn w:val="Normal"/><w:next w:val="BodyText"/><w:link w:val="Heading4Char"/><w:uiPriority w:val="9"/><w:qFormat/>
-  <w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before="120" w:after="120" w:line="240" w:lineRule="auto"/><w:jc w:val="both"/><w:outlineLvl w:val="3"/></w:pPr>
+  <w:pPr><w:keepLines/><w:spacing w:before="120" w:after="120" w:line="240" w:lineRule="auto"/><w:jc w:val="both"/><w:outlineLvl w:val="3"/></w:pPr>
   <w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="宋体" w:cs="Times New Roman"/><w:b/><w:bCs/><w:sz w:val="21"/><w:szCs w:val="21"/></w:rPr>
 </w:style>
 "@
