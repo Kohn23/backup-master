@@ -18,7 +18,7 @@
 - `docs/design.md`：系统设计文档（骨架）
 - `docs/testing.md`：软件测试报告
 - `docs/README.md`：文档结构、报告构建与写作约定，写文档前先读
-- `docs/diagrams/`：Mermaid 源文件（`*.mmd`）与导出图（`export/*.png`）
+- `docs/diagrams/`：PlantUML 源文件（`*.puml`）与导出图（`export/*.png`），使用 `docs/scripts/build-diagrams.ps1` 生成
 - `docs/report/`：报告前置字段与尾章
 - `docs/tmp/`：工作稿，不进入最终提交
 

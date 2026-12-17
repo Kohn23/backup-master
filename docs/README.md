@@ -18,8 +18,8 @@ docs/
 │  ├─ 10-suggestions.md         # 十、改进建议
 │  └─ export/                   # 生成的 DOCX（不提交）
 │     └─ BackupMaster-report.docx
-├─ diagrams/                    # Mermaid 源文件与导出图
-│  ├─ *.mmd                     # Mermaid 源文件
+├─ diagrams/                    # PlantUML 源文件与导出图
+│  ├─ *.puml                    # PlantUML 源文件
 │  └─ export/*.png              # 供 Word 使用的导出图（不提交）
 ├─ assets/
 │  ├─ images/                   # 截图、照片等位图
@@ -30,7 +30,7 @@ docs/
 ├─ scripts/
 │  ├─ make-report-templates.ps1 # 重建骨架与样式
 │  ├─ build-report.ps1          # 生成报告 DOCX
-│  └─ build-diagrams.ps1        # 导出 Mermaid 图表 PNG
+│  └─ build-diagrams.ps1        # 导出 PlantUML 图表 PNG
 └─ archive/
    └─ v0.6.0/                   # 冻结的历史版本，不参与当前构建
 ```
@@ -41,7 +41,7 @@ docs/
 | `report/00-front.json` | 封面、实验室名称、成员姓名/学号；构建脚本直接读取 |
 | `report/07`~`10` | 报告第七~十章，每个文件一章 |
 | `report/export/` | 构建产物，默认被 `.gitignore` 排除 |
-| `diagrams/` | Mermaid 源文件与导出 PNG；PNG 默认不提交，构建前重新生成 |
+| `diagrams/` | PlantUML 源文件与导出 PNG；PNG 默认不提交，构建前重新生成 |
 | `assets/images/` | GUI、测试、演示截图和其他位图 |
 | `assets/templates/` | 课程模板原件、报告骨架、Pandoc 样式参考 |
 | `scripts/` | 模板重建和报告构建脚本 |
@@ -53,7 +53,7 @@ docs/
 
 - PowerShell 5.1 或更高版本；
 - Pandoc 已安装并加入 `PATH`；
-- Node.js 与 `npx` 已安装并加入 `PATH`，用于通过 mermaid-cli 构建图表；
+- Java 运行时已安装并加入 `PATH`；仓库自带 `third/plantuml/plantuml.jar`（PlantUML 1.2026.10）用于本地渲染图表；
 - Microsoft Word 已安装，构建脚本通过 Word COM 完成装配；
 - 两个模板文件存在：`docs/assets/templates/report-skeleton.docx`、`report-style.docx`；课程模板原件仅在重建模板时需要。
 
@@ -93,13 +93,13 @@ docs/report/export/BackupMaster-report.docx
 .\docs\scripts\build-diagrams.ps1 requirements-functions
 ```
 
-构建 `docs/diagrams/` 下的所有 Mermaid 源文件：
+构建 `docs/diagrams/` 下的所有 PlantUML 源文件：
 
 ```powershell
 .\docs\scripts\build-diagrams.ps1 --all
 ```
 
-脚本把 PNG 输出到 `docs/diagrams/export/`，需要 Node.js 与网络（通过 `npx` 调用 mermaid-cli）。
+脚本使用 `third/plantuml/plantuml.jar` 本地渲染，把 PNG 输出到 `docs/diagrams/export/`，需要 Java 运行时。
 
 
 ### 2.3 输入文件
@@ -114,18 +114,12 @@ docs/report/export/BackupMaster-report.docx
 
 ### 2.4 构建流程
 
-```mermaid
-flowchart LR
-    MD[docs/requirements.md / design.md / testing.md] --> P[Pandoc<br/>content-*.docx]
-    RS[docs/report/07-10.md] --> P
-    MM[docs/diagrams/*.mmd] --> BD[build-diagrams.ps1 --all]
-    BD --> PNG[PNG 导出]
-    PNG --> P
-    ST[docs/assets/templates/report-style.docx] --> P
-    FR[docs/report/00-front.json] --> A[Word COM 装配]
-    SK[report-skeleton.docx<br/>固定标题 + 7 个书签] --> A
-    P --> A
-    A --> DOCX[docs/report/export/BackupMaster-report.docx]
+```text
+report 输入（正文 / 07~10 / 00-front.json / 模板）
+  → build-diagrams.ps1 --all（*.puml → export/*.png）
+  → Pandoc 生成 content-*.docx
+  → Word COM 装配 report-skeleton.docx（固定标题 + 书签）
+  → docs/report/export/BackupMaster-report.docx
 ```
 
 
@@ -159,7 +153,7 @@ flowchart LR
 
 ### 3.3 图表
 
-Mermaid 源文件放在 `docs/diagrams/`，导出 PNG 放在 `docs/diagrams/export/`，使用 `build-diagrams.ps1` 导出。
+PlantUML 源文件放在 `docs/diagrams/`，导出 PNG 放在 `docs/diagrams/export/`，使用 `build-diagrams.ps1` 本地渲染导出。
 
 引用路径：
 

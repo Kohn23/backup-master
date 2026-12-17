@@ -1,15 +1,18 @@
-﻿# 将 docs/diagrams 下的 Mermaid 源文件导出为 docs/diagrams/export 中的 PNG。
+﻿# 将 docs/diagrams 下的 PlantUML 源文件导出为 docs/diagrams/export 中的 PNG。
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
     [string[]]$Name,
-    [switch]$All
+    [switch]$All,
+    [string]$Jar = 'third/plantuml/plantuml.jar',
+    [int]$Dpi = 150
 )
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $diagramsDir = Join-Path $repoRoot 'docs\diagrams'
 $exportDir = Join-Path $diagramsDir 'export'
+$jarPath = if ([System.IO.Path]::IsPathRooted($Jar)) { $Jar } else { Join-Path $repoRoot $Jar }
 
 $allRequested = [bool]$All
 $requestedNames = @()
@@ -29,23 +32,26 @@ if ($allRequested -and $Name.Count -gt 0) {
 if (-not $allRequested -and $Name.Count -eq 0) {
     throw '用法：build-diagrams.ps1 <图片名> [...] 或 build-diagrams.ps1 --all'
 }
-if (-not (Get-Command npx -ErrorAction SilentlyContinue)) {
-    throw '未找到 npx，请先安装 Node.js 并确保 npx 在 PATH 中'
+if (-not (Get-Command java -ErrorAction SilentlyContinue)) {
+    throw '未找到 java，请先安装 Java 运行时并加入 PATH'
+}
+if (-not (Test-Path -LiteralPath $jarPath -PathType Leaf)) {
+    throw "找不到 PlantUML jar：$jarPath"
 }
 
 New-Item -ItemType Directory -Force -Path $exportDir | Out-Null
 
 $inputs = @()
 if ($allRequested) {
-    $inputs = @(Get-ChildItem -LiteralPath $diagramsDir -Filter '*.mmd' -File | Sort-Object Name)
+    $inputs = @(Get-ChildItem -LiteralPath $diagramsDir -Filter '*.puml' -File | Sort-Object Name)
     if ($inputs.Count -eq 0) {
-        throw "未找到 Mermaid 源文件：$diagramsDir"
+        throw "未找到 PlantUML 源文件：$diagramsDir"
     }
 } else {
     foreach ($item in $Name) {
         $fileName = [System.IO.Path]::GetFileName($item)
-        if ([System.IO.Path]::GetExtension($fileName) -ne '.mmd') {
-            $fileName = "$fileName.mmd"
+        if ([System.IO.Path]::GetExtension($fileName) -ne '.puml') {
+            $fileName = "$fileName.puml"
         }
         $source = Join-Path $diagramsDir $fileName
         if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
@@ -59,9 +65,9 @@ foreach ($sourceItem in $inputs) {
     $stem = [System.IO.Path]::GetFileNameWithoutExtension($sourceItem.Name)
     $output = Join-Path $exportDir "$stem.png"
     Write-Host "构建图片：$stem"
-    & npx -y @mermaid-js/mermaid-cli -i $sourceItem.FullName -o $output --size 2000 -b white
+    & java -jar $jarPath -charset UTF-8 -tpng "-Sdpi=$Dpi" -failfast -o $exportDir $sourceItem.FullName
     if ($LASTEXITCODE -ne 0) {
-        throw "构建图片失败：$stem（mermaid-cli 退出码 $LASTEXITCODE）"
+        throw "构建图片失败：$stem（PlantUML 退出码 $LASTEXITCODE）"
     }
     if (-not (Test-Path -LiteralPath $output -PathType Leaf)) {
         throw "未生成图片：$output"
