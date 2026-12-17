@@ -8,7 +8,8 @@ param(
     [string]$Style        = 'docs/assets/templates/report-style.docx',
     [string]$OutputDir    = 'docs/report/export',
     [string]$BuildDir     = 'build/report',
-    [switch]$KeepBody
+    [switch]$KeepBody,
+    [switch]$SkipDiagrams
 )
 
 $ErrorActionPreference = 'Stop'
@@ -246,6 +247,7 @@ $stylePath = Resolve-FromRoot $Style
 $outputDirPath = Resolve-FromRoot $OutputDir
 $buildDirPath = Resolve-FromRoot $BuildDir
 $frontPath = Join-Path $reportDirPath '00-front.json'
+$diagramScriptPath = Join-Path $PSScriptRoot 'build-diagrams.ps1'
 
 Write-Host '=== BackupMaster 报告构建 ==='
 
@@ -339,7 +341,20 @@ foreach ($path in @($docxPath)) {
     }
 }
 
-Write-Host '[1/4] Pandoc 生成分节正文 ...'
+if ($SkipDiagrams) {
+    Write-Host '[1/5] 跳过图表构建（-SkipDiagrams）'
+} else {
+    Write-Host '[1/5] 构建图表 ...'
+    if (-not (Test-Path -LiteralPath $diagramScriptPath -PathType Leaf)) {
+        throw "图表构建脚本不存在：$diagramScriptPath"
+    }
+    & $diagramScriptPath --all
+    if ($LASTEXITCODE -ne 0) {
+        throw "图表构建失败（退出码 $LASTEXITCODE）"
+    }
+}
+
+Write-Host '[2/5] Pandoc 生成分节正文 ...'
 foreach ($section in $sections) {
     $contentMd = Join-Path $buildDirPath ("content-$($section.Name).md")
     $contentDocx = Join-Path $buildDirPath ("content-$($section.Name).docx")
@@ -367,7 +382,7 @@ $success = $false
 $pages = 0
 
 try {
-    Write-Host '[2/4] 打开骨架副本 ...'
+    Write-Host '[3/5] 打开骨架副本 ...'
     Copy-Item -LiteralPath $skeletonPath -Destination $workDocPath -Force
 
     $word = New-Object -ComObject Word.Application
@@ -381,7 +396,7 @@ try {
 
     Assert-Bookmarks $doc $front
 
-    Write-Host '[3/4] 回填前置字段并装配正文 ...'
+    Write-Host '[4/5] 回填前置字段并装配正文 ...'
     Set-BookmarkText $doc 'GROUP' $front.Group
     Set-BookmarkText $doc 'LAB' $front.Lab
     Set-BookmarkText $doc 'MEMBER_LIST' $memberList
@@ -437,7 +452,7 @@ try {
     $pages = $doc.ComputeStatistics(2)
     if ($pages -lt 1) { throw '装配后的文档页数异常' }
 
-    Write-Host "[4/4] 保存 DOCX（$pages 页）..."
+    Write-Host "[5/5] 保存 DOCX（$pages 页）..."
     $doc.Save()
     $doc.Close(0)
     $doc = $null

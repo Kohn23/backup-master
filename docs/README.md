@@ -29,7 +29,8 @@ docs/
 │     └─ report-style.docx               # Pandoc 样式参考
 ├─ scripts/
 │  ├─ make-report-templates.ps1 # 重建骨架与样式
-│  └─ build-report.ps1          # 生成报告 DOCX
+│  ├─ build-report.ps1          # 生成报告 DOCX
+│  └─ build-diagrams.ps1        # 导出 Mermaid 图表 PNG
 └─ archive/
    └─ v0.6.0/                   # 冻结的历史版本，不参与当前构建
 ```
@@ -52,10 +53,13 @@ docs/
 
 - PowerShell 5.1 或更高版本；
 - Pandoc 已安装并加入 `PATH`；
+- Node.js 与 `npx` 已安装并加入 `PATH`，用于通过 mermaid-cli 构建图表；
 - Microsoft Word 已安装，构建脚本通过 Word COM 完成装配；
 - 两个模板文件存在：`docs/assets/templates/report-skeleton.docx`、`report-style.docx`；课程模板原件仅在重建模板时需要。
 
 ### 2.2 构建入口
+
+#### 2.2.1 构建报告 DOCX
 
 在仓库根目录运行：
 
@@ -69,11 +73,33 @@ docs/
 .\docs\scripts\build-report.ps1 -KeepBody
 ```
 
+默认会先调用 `build-diagrams.ps1 --all` 构建全部图表；图片已就绪时可跳过该步骤：
+
+```powershell
+.\docs\scripts\build-report.ps1 -SkipDiagrams
+```
+
 输出文件：
 
 ```text
 docs/report/export/BackupMaster-report.docx
 ```
+
+#### 2.2.2 构建图表 PNG
+
+单独构建图表：
+
+```powershell
+.\docs\scripts\build-diagrams.ps1 requirements-functions
+```
+
+构建 `docs/diagrams/` 下的所有 Mermaid 源文件：
+
+```powershell
+.\docs\scripts\build-diagrams.ps1 --all
+```
+
+脚本把 PNG 输出到 `docs/diagrams/export/`，需要 Node.js 与网络（通过 `npx` 调用 mermaid-cli）。
 
 
 ### 2.3 输入文件
@@ -92,8 +118,9 @@ docs/report/export/BackupMaster-report.docx
 flowchart LR
     MD[docs/requirements.md / design.md / testing.md] --> P[Pandoc<br/>content-*.docx]
     RS[docs/report/07-10.md] --> P
-    MM[docs/diagrams/*.mmd] --> PNG[PNG 导出]
-    PNG --> MD
+    MM[docs/diagrams/*.mmd] --> BD[build-diagrams.ps1 --all]
+    BD --> PNG[PNG 导出]
+    PNG --> P
     ST[docs/assets/templates/report-style.docx] --> P
     FR[docs/report/00-front.json] --> A[Word COM 装配]
     SK[report-skeleton.docx<br/>固定标题 + 7 个书签] --> A
@@ -101,17 +128,6 @@ flowchart LR
     A --> DOCX[docs/report/export/BackupMaster-report.docx]
 ```
 
-1. 检查 Pandoc、Word、输入文件、模板和 `00-front.json`；
-2. 校验三份正文和四章尾章各有且仅有一个一级标题，且尾章标题与课程模板一致；
-3. 去掉每份 Markdown 的第一个 `#` 标题，写入临时 `content-*.md`；
-4. 用 Pandoc 分别生成 7 个分节 docx；
-5. 复制骨架到 `build/report/`，打开副本；
-6. 回填 `GROUP`、`LAB`、`MEMBER_LIST`、`MEMBER_n_*` 等前置字段；
-7. 按 `REQ_BODY`、`DESIGN_BODY`、`TEST_BODY`、`TAIL_7`~`TAIL_10` 逐节插入内容；
-8. 更新页码和域，保存并复制为最终 DOCX；
-9. 未使用 `-KeepBody` 时清理 `build/report/` 中间文件。
-
-报告骨架已经包含固定标题，Markdown 中的 `#` 标题只用于独立阅读和校验，不会重复进入报告。
 
 
 ### 2.5 模板重建
@@ -143,14 +159,7 @@ flowchart LR
 
 ### 3.3 图表
 
-Mermaid 源文件放在 `docs/diagrams/`，导出 PNG 放在 `docs/diagrams/export/`：
-
-```powershell
-npx -y @mermaid-js/mermaid-cli `
-  -i docs/diagrams/class-domain.mmd `
-  -o docs/diagrams/export/class-domain.png `
-  --size 2000 -b white
-```
+Mermaid 源文件放在 `docs/diagrams/`，导出 PNG 放在 `docs/diagrams/export/`，使用 `build-diagrams.ps1` 导出。
 
 引用路径：
 
