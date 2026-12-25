@@ -155,6 +155,8 @@ report 输入（正文 / 07~10 / 00-front.json / 模板）
 
 PlantUML 源文件放在 `docs/diagrams/`，导出 PNG 放在 `docs/diagrams/export/`，使用 `build-diagrams.ps1` 本地渲染导出。
 
+UML 图遵循 [OMG UML 2.5.1](https://www.omg.org/spec/UML/2.5.1) 的标准记法。
+
 引用路径：
 
 - 从 `docs/requirements.md` 等正文引用：`![图 2-1 核心类图](diagrams/export/class-domain.png)`；
