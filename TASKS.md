@@ -1,6 +1,6 @@
 # BackupMaster 开发计划
 
-当前处于开发准备阶段。环境预检工具已就绪，下一项工程任务为 ENG-01，测试设计 QA-00 可独立开展。执行代码任务前须有用户明确授权。
+当前处于重构实现阶段，正在搭建工程基础设施。
 
 ## 使用方式
 
@@ -33,7 +33,7 @@
 | 编号 | 任务与范围 | 前置 | 状态 |
 | --- | --- | --- | --- |
 | ENG-00 | Windows 开发环境预检 | — | 已验证 |
-| ENG-01 | 根目录 CMake 工程与源码目录 | ENG-00 | 待办 |
+| ENG-01 | 根目录 CMake 工程与源码目录 | ENG-00 | 已验证 |
 | ENG-02 | vcpkg 清单与 Qt、OpenSSL、GoogleTest 发现 | ENG-01 | 待办 |
 | ENG-03 | DLL、CLI、GUI 和测试目标的最小框架 | ENG-02 | 待办 |
 | ENG-04 | Debug、Release 构建与 CTest 预设 | ENG-03 | 待办 |
@@ -57,6 +57,8 @@ ctest --preset windows-msvc-debug --output-on-failure --no-tests=error
 ```
 
 - **ENG-00**　运行 scripts/preflight.ps1，v142 环境通过，FS-02 权限警告 1314。指定未安装的 v143 返回 1，清空两个依赖路径时同时报告 Qt 和 vcpkg 缺失并返回 1。
+
+- **ENG-01**　cmake -S . -B build/rebase-init -G "Visual Studio 16 2019" -A x64 -T v142 配置成功。独立工程使用 C++17、MSVC 19.29 及以上。
 
 ## M1 核心基础模块
 

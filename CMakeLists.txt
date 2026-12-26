@@ -1,0 +1,11 @@
+cmake_minimum_required(VERSION 3.24)
+project(BackupMaster VERSION 1.0.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+if(NOT MSVC OR MSVC_VERSION LESS 1929 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+    message(FATAL_ERROR "BackupMaster requires MSVC 19.29 or newer (x64)")
+endif()
+add_compile_options(/W4 /utf-8 "$<$<COMPILE_LANGUAGE:CXX>:/permissive->")
+add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN)
