@@ -80,7 +80,7 @@ ctest --preset windows-msvc-debug --output-on-failure --no-tests=error
 | BASE-04 | 进程内备份互斥，`src/core/task/` | BASE-01 | 已验证 |
 | FS-01 | Windows 文件系统适配，`src/core/filesystem/` | BASE-01 | 已验证 |
 | FS-02 | 目录扫描与类型识别，`src/core/operations/backup/` | FS-01、BASE-03、ARC-01 | 待办 |
-| CODEC-01 | CRC-32 与 SHA-256，`src/core/codec/crypto/` | BASE-01 | 待办 |
+| CODEC-01 | CRC-32 与 SHA-256，`src/core/codec/crypto/` | BASE-01 | 已验证 |
 | API-01 | C 接口基础类型、错误转换与资源管理，`include/backup/`、`src/api/` | BASE-03 | 待办 |
 
 ARC-01 定义扫描所需的统一条目类型，可在 BASE-01 完成后提前开展，无需等待归档读写器。BASE-03、BASE-04、FS-01、CODEC-01 与 ARC-01 可并行。
@@ -105,6 +105,8 @@ ARC-01 定义扫描所需的统一条目类型，可在 BASE-01 完成后提前�
 - **FS-01**　FileFixture 通过，覆盖 Unicode、长路径、身份与共享限制、创建删除、联接安全删除、三种重名策略和替换失败保留原件。
 
 - **BASE-02**　FileFixture 流测试通过，含空、全字节、跨 1 MiB 分块、回绕、只写句柄读取失败及异常释放。
+
+- **CODEC-01**　Crc32、Sha256 已知值、空输入、续算、重置与末字节不匹配测试通过。
 
 ## M2 基础归档读写
 
