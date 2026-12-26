@@ -19,6 +19,29 @@ TEST(Scanner, SymbolicLinkPreservesRelativeTarget) {
     EXPECT_THROW(decodeLink(data, sizeof(data) - 1, "link", info), Error);
 }
 
+TEST_F(FileFixture, DirectorySymlinkDoesNotTraverseTarget) {
+    const auto link = root + "/link";
+    const auto name = std::filesystem::u8path(link);
+    if (!CreateSymbolicLinkW(name.c_str(), L".", SYMBOLIC_LINK_FLAG_DIRECTORY |
+                             SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE)) {
+        const auto code = GetLastError();
+        if (code == ERROR_PRIVILEGE_NOT_HELD) {
+            GTEST_SKIP() << "Windows 1314: 当前账户无法创建符号链接";
+        }
+        FAIL() << code;
+    }
+    CancelToken cancel;
+    ProgressReporter progress;
+    auto items = DirectoryScanner{}.scan(root, cancel, progress);
+    ASSERT_EQ(items.size(), 1u);
+    EXPECT_EQ(items.front().entry.type, EntryType::SYMLINK);
+    EXPECT_EQ(items.front().entry.linkTarget, ".");
+    EXPECT_TRUE(items.front().entry.directoryLink);
+    EXPECT_FALSE(items.front().entry.junction);
+    fs.remove(link);
+    EXPECT_TRUE(fs.enumerate(root).empty());
+}
+
 TEST_F(FileFixture, OrdinalPreorderAndLinks) {
     fs.createDirectory(root + "/a");
     fs.createDirectory(root + "/a/空");
