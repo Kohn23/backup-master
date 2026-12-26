@@ -12,9 +12,12 @@ BackupMaster 是面向 Windows 10/11 x64 的文件备份与还原课程项目。
 
 将 VCPKG_ROOT 指向已初始化的 vcpkg，CMAKE_PREFIX_PATH 指向 Qt MSVC x64 套件根目录。VS 2019 基线使用 Qt 6.5.3 MSVC 2019 x64。通过 vcpkg 清单安装 OpenSSL 和 GoogleTest。
 
-    ./scripts/preflight.ps1
-    cmake -S . -B build/dev -G "Visual Studio 16 2019" -A x64 -T v142 "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
-    cmake --build build/dev --config Debug
-    ctest --test-dir build/dev -C Debug --output-on-failure --no-tests=error
-    ./build/dev/Debug/backup-master.exe --help
-    ./build/dev/Debug/backup-master-gui.exe
+在仓库根目录使用 PowerShell 运行以下命令。默认同时检查 Debug 和 Release。
+
+    ./scripts/check.ps1
+    ./build/v142/windows-msvc-debug/Debug/backup-master.exe --help
+    ./build/v142/windows-msvc-debug/Debug/backup-master-gui.exe
+
+单独检查环境可运行 ./scripts/preflight.ps1。使用 VS 2022 及配套 Qt 时运行 ./scripts/check.ps1 -Toolset v143。仅构建和测试一个配置时可指定 -Preset windows-msvc-debug 或 -Preset windows-msvc2022-release 等预设。构建产物位于 build 目录下对应工具集和预设的配置子目录中。
+
+若 Windows 不允许当前账户创建符号链接，相关测试会单独标记跳过。请在有相应权限的环境复验。

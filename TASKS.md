@@ -1,6 +1,6 @@
 # BackupMaster 开发计划
 
-当前处于重构实现阶段，正在搭建工程基础设施。
+M0 已完成默认工具链验证，下一阶段为 M1。
 
 ## 使用方式
 
@@ -37,7 +37,7 @@
 | ENG-02 | vcpkg 清单与 Qt、OpenSSL、GoogleTest 发现 | ENG-01 | 已验证 |
 | ENG-03 | DLL、CLI、GUI 和测试目标的最小框架 | ENG-02 | 已验证 |
 | ENG-04 | Debug、Release 构建与 CTest 预设 | ENG-03 | 已验证 |
-| ENG-05 | 统一检查入口与失败反馈 | ENG-04 | 待办 |
+| ENG-05 | 统一检查入口与失败反馈 | ENG-04 | 已验证 |
 
 ### 验收条件
 
@@ -65,6 +65,8 @@ ctest --preset windows-msvc-debug --output-on-failure --no-tests=error
 - **ENG-03**　cmake --build build/rebase-targets --config Debug 与 ctest --test-dir build/rebase-targets -C Debug 通过 4/4，覆盖 DLL、CLI 和 GUI。
 
 - **ENG-04**　cmake --list-presets=all 列出四组预设。默认 v142 两套配置分别执行上述三条命令，均通过 4/4。未安装 VS 2022，v143 仅检查预设定义。
+
+- **ENG-05**　scripts/check.ps1 默认双配置各通过 4/4，差异检查通过。隔离工程验证配置失败、构建失败、零测试和失败用例均返回 1，成功对照返回 0。v143 在预检阶段报缺失。
 
 ## M1 核心基础模块
 
