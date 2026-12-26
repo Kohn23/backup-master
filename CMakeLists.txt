@@ -15,6 +15,7 @@ find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
 find_package(GTest 1.14 CONFIG REQUIRED)
 
 set(core_sources
+    src/core/archive/stream/file_stream.cpp
     src/core/filesystem/file_system_adapter.cpp
 )
 add_library(backup_core SHARED src/api/core.cpp ${core_sources})
@@ -51,3 +52,4 @@ target_sources(backup_core_tests PRIVATE tests/progress_test.cpp)
 target_sources(backup_core_tests PRIVATE tests/task_coordinator_test.cpp)
 target_sources(backup_core_tests PRIVATE tests/archive_types_test.cpp)
 target_sources(backup_core_tests PRIVATE tests/filesystem_test.cpp)
+target_sources(backup_core_tests PRIVATE tests/byte_stream_test.cpp)
