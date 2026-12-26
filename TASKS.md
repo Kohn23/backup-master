@@ -1,6 +1,6 @@
 # BackupMaster 开发计划
 
-正在实现 M1 及其必要前置任务。
+M0、M1 和 ARC-01 已实现。FS-02 待符号链接权限复验。
 
 ## 使用方式
 
@@ -81,7 +81,7 @@ ctest --preset windows-msvc-debug --output-on-failure --no-tests=error
 | FS-01 | Windows 文件系统适配，`src/core/filesystem/` | BASE-01 | 已验证 |
 | FS-02 | 目录扫描与类型识别，`src/core/operations/backup/` | FS-01、BASE-03、ARC-01 | 已实现，环境阻塞 |
 | CODEC-01 | CRC-32 与 SHA-256，`src/core/codec/crypto/` | BASE-01 | 已验证 |
-| API-01 | C 接口基础类型、错误转换与资源管理，`include/backup/`、`src/api/` | BASE-03 | 待办 |
+| API-01 | C 接口基础类型、错误转换与资源管理，`include/backup/`、`src/api/` | BASE-03 | 已验证 |
 
 ARC-01 定义扫描所需的统一条目类型，可在 BASE-01 完成后提前开展，无需等待归档读写器。BASE-03、BASE-04、FS-01、CODEC-01 与 ARC-01 可并行。
 
@@ -109,6 +109,10 @@ ARC-01 定义扫描所需的统一条目类型，可在 BASE-01 完成后提前�
 - **CODEC-01**　Crc32、Sha256 已知值、空输入、续算、重置与末字节不匹配测试通过。
 
 - **FS-02**　FileFixture、Scanner 覆盖空树、多层序数先序、硬链接、循环联接、不可读及取消。普通符号链接创建权限不足，使用重解析记录验证相对目标与截断，真实符号链接用例 FileFixture.DirectorySymlinkDoesNotTraverseTarget 因 Windows 1314 跳过，需在有创建权限的环境复跑，不计为通过。 以有权限的账户运行 scripts/check.ps1，确认该用例实际通过。
+
+- **API-01**　C 与 C++ 客户端链接成功，验证结构边界、错误映射、UTF-8 截断、进度、取消与整体释放。dumpbin /exports /dependents 确认 5 个基础导出，核心库无 Qt 依赖。
+
+**M1 阶段检查**　对照 §2.2.3、§2.4、§2.5.5、§3.2 及图 3-1、3-2、3-4、3-8、3-10。正式 v142 预设运行 scripts/check.ps1，Debug 和 Release 均构建四目标，各 27 项通过、0 失败、1 跳过（FS-02）。TaskCoordinator.* 与 Cancel.* 随机重复 50 轮全通过。
 
 ## M2 基础归档读写
 

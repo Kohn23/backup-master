@@ -38,23 +38,27 @@ add_custom_command(TARGET backup_master_gui POST_BUILD
     VERBATIM)
 
 enable_testing()
-add_executable(backup_core_tests tests/version_test.cpp ${core_sources})
+add_executable(backup_core_tests
+    ${core_sources}
+    tests/api_test.cpp
+    tests/archive_types_test.cpp
+    tests/byte_stream_test.cpp
+    tests/c_header.c
+    tests/checksum_test.cpp
+    tests/error_test.cpp
+    tests/filesystem_test.cpp
+    tests/progress_test.cpp
+    tests/scanner_test.cpp
+    tests/task_coordinator_test.cpp
+    tests/version_test.cpp
+)
 target_include_directories(backup_core_tests PRIVATE src)
-target_link_libraries(backup_core_tests PRIVATE backup_core GTest::gtest_main)
+target_link_libraries(backup_core_tests PRIVATE backup_core GTest::gtest_main OpenSSL::Crypto)
 include(GoogleTest)
-gtest_discover_tests(backup_core_tests DISCOVERY_MODE PRE_TEST)
+gtest_discover_tests(backup_core_tests DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 30)
 add_test(NAME cli_help COMMAND backup_master --help)
 set_tests_properties(cli_help PROPERTIES PASS_REGULAR_EXPRESSION "backup-master")
 add_test(NAME cli_unavailable COMMAND backup_master backup)
 set_tests_properties(cli_unavailable PROPERTIES WILL_FAIL TRUE)
 add_test(NAME gui_smoke COMMAND backup_master_gui --smoke-test)
 set_tests_properties(gui_smoke PROPERTIES TIMEOUT 15)
-target_sources(backup_core_tests PRIVATE tests/error_test.cpp)
-target_sources(backup_core_tests PRIVATE tests/progress_test.cpp)
-target_sources(backup_core_tests PRIVATE tests/task_coordinator_test.cpp)
-target_sources(backup_core_tests PRIVATE tests/archive_types_test.cpp)
-target_sources(backup_core_tests PRIVATE tests/filesystem_test.cpp)
-target_sources(backup_core_tests PRIVATE tests/byte_stream_test.cpp)
-target_sources(backup_core_tests PRIVATE tests/checksum_test.cpp)
-target_link_libraries(backup_core_tests PRIVATE OpenSSL::Crypto)
-target_sources(backup_core_tests PRIVATE tests/scanner_test.cpp)
