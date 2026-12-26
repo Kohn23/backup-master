@@ -1,0 +1,241 @@
+#include "file_system_adapter.h"
+#include "core/common/error.h"
+#include <winioctl.h>
+#include <algorithm>
+#include <array>
+#include <cstring>
+#include <string_view>
+
+namespace bm {
+
+[[noreturn]] void fileError(const std::string& path, const char* operation, DWORD code) {
+    ErrorCode category = ErrorCode::IO;
+    switch (code) {
+    case ERROR_PATH_NOT_FOUND:
+    case ERROR_FILE_NOT_FOUND:
+        category = ErrorCode::NOT_FOUND;
+        break;
+    case ERROR_FILE_EXISTS:
+    case ERROR_ALREADY_EXISTS:
+    case ERROR_SHARING_VIOLATION:
+    case ERROR_LOCK_VIOLATION:
+        category = ErrorCode::CONFLICT;
+        break;
+    }
+    throw Error(category, operation + std::string("失败（Windows 错误 ") +
+                std::to_string(code) + "）", path);
+}
+
+namespace {
+
+using Path = std::string;
+
+std::wstring nativePath(const Path& path) {
+    if (path.empty() || path.find('\0') != Path::npos || path.size() > 4 * 32767) {
+        throw Error(ErrorCode::INVALID_ARG, "路径无效", path);
+    }
+    std::wstring wide(path.size(), L'\0');
+    int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path.data(),
+        static_cast<int>(path.size()), wide.data(), static_cast<int>(wide.size()));
+    if (!length) {
+        throw Error(ErrorCode::INVALID_ARG, "路径编码无效");
+    }
+    wide.resize(length);
+    std::replace(wide.begin(), wide.end(), L'/', L'\\');
+    if (wide.rfind(L"\\\\?\\", 0) == 0) {
+        return wide;
+    }
+    std::wstring full(32768, L'\0');
+    DWORD count = GetFullPathNameW(wide.c_str(), static_cast<DWORD>(full.size()),
+                                   full.data(), nullptr);
+    if (!count || count >= full.size()) {
+        fileError(path, "转换路径", count ? ERROR_FILENAME_EXCED_RANGE : GetLastError());
+    }
+    full.resize(count);
+    return full.rfind(L"\\\\", 0) == 0 ? L"\\\\?\\UNC\\" + full.substr(2) : L"\\\\?\\" + full;
+}
+
+Path utf8(std::wstring_view value, const Path& path) {
+    Path result(value.size() * 3, '\0');
+    int length = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value.data(),
+        static_cast<int>(value.size()), result.data(), static_cast<int>(result.size()),
+        nullptr, nullptr);
+    if (!length) {
+        fileError(path, "转换文件名", GetLastError());
+    }
+    result.resize(length);
+    return result;
+}
+
+FileHandle openFile(const Path& path, DWORD access, DWORD sharing, DWORD creation) {
+    const auto name = nativePath(path);
+    HANDLE raw = CreateFileW(name.c_str(), access, sharing, nullptr, creation,
+        FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (raw == INVALID_HANDLE_VALUE) {
+        fileError(path, "打开文件", GetLastError());
+    }
+    return FileHandle(raw);
+}
+
+BY_HANDLE_FILE_INFORMATION describe(HANDLE handle, const Path& path) {
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (!GetFileInformationByHandle(handle, &info)) {
+        fileError(path, "读取文件信息", GetLastError());
+    }
+    return info;
+}
+
+void readLink(HANDLE handle, const Path& path, FileInfo& info) {
+    std::array<unsigned char, MAXIMUM_REPARSE_DATA_BUFFER_SIZE> data{};
+    DWORD bytes{};
+    if (!DeviceIoControl(handle, FSCTL_GET_REPARSE_POINT, nullptr, 0, data.data(),
+                         static_cast<DWORD>(data.size()), &bytes, nullptr)) {
+        fileError(path, "读取链接", GetLastError());
+    }
+    // 两类重解析记录共用 8 字节头及两组偏移和长度，符号链接另有 4 字节标志。
+    DWORD tag{};
+    std::memcpy(&tag, data.data(), sizeof(tag));
+    info.junction = tag == IO_REPARSE_TAG_MOUNT_POINT;
+    if (!info.junction && tag != IO_REPARSE_TAG_SYMLINK) {
+        throw Error(ErrorCode::UNSUPPORTED, "不支持的重解析点", path);
+    }
+    const size_t base = info.junction ? 16 : 20;
+    WORD fields[4]{};
+    std::memcpy(fields, data.data() + 8, sizeof(fields));
+    const size_t offset = base + (fields[3] ? fields[2] : fields[0]);
+    const size_t length = fields[3] ? fields[3] : fields[1];
+    if (!length || (offset | length) % 2 || offset + length > bytes) {
+        throw Error(ErrorCode::IO, "链接目标无效", path);
+    }
+    std::wstring target(length / sizeof(wchar_t), L'\0');
+    std::memcpy(target.data(), data.data() + offset, length);
+    info.linkTarget = utf8(target, path);
+}
+
+struct CloseSearch {
+    void operator()(HANDLE handle) const noexcept { FindClose(handle); }
+};
+
+} // namespace
+
+FileInfo FileSystemAdapter::fileInfo(const Path& path) const {
+    auto handle = openFile(path, FILE_READ_ATTRIBUTES,
+                           FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, OPEN_EXISTING);
+    const auto raw = describe(handle.get(), path);
+    FileInfo info;
+    info.id = {raw.dwVolumeSerialNumber, (uint64_t(raw.nFileIndexHigh) << 32) | raw.nFileIndexLow};
+    const bool directory = (raw.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    if (raw.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) {
+        info.type = EntryType::SYMLINK;
+        info.directoryLink = directory;
+        readLink(handle.get(), path, info);
+    } else if (directory) {
+        info.type = EntryType::DIRECTORY;
+    } else {
+        info.type = EntryType::REGULAR;
+        info.size = (uint64_t(raw.nFileSizeHigh) << 32) | raw.nFileSizeLow;
+    }
+    return info;
+}
+
+std::vector<Path> FileSystemAdapter::enumerate(const Path& dir,
+                                              const std::function<void()>& check) const {
+    auto guard = openFile(dir, FILE_LIST_DIRECTORY, FILE_SHARE_READ | FILE_SHARE_WRITE, OPEN_EXISTING);
+    const auto attrs = describe(guard.get(), dir).dwFileAttributes;
+    if (!(attrs & FILE_ATTRIBUTE_DIRECTORY) || (attrs & FILE_ATTRIBUTE_REPARSE_POINT)) {
+        throw Error(ErrorCode::INVALID_ARG, "需要普通目录", dir);
+    }
+    auto pattern = nativePath(dir);
+    pattern += pattern.back() == L'\\' ? L"*" : L"\\*";
+    WIN32_FIND_DATAW item{};
+    HANDLE raw = FindFirstFileW(pattern.c_str(), &item);
+    if (raw == INVALID_HANDLE_VALUE) {
+        const DWORD code = GetLastError();
+        if (code == ERROR_FILE_NOT_FOUND) {
+            return {};
+        }
+        fileError(dir, "枚举目录", code);
+    }
+    std::unique_ptr<void, CloseSearch> search(raw);
+    std::vector<std::wstring> names;
+    do {
+        if (check) {
+            check();
+        }
+        std::wstring_view name = item.cFileName;
+        if (name != L"." && name != L"..") {
+            names.emplace_back(name);
+        }
+    } while (FindNextFileW(search.get(), &item));
+    const DWORD code = GetLastError();
+    if (code != ERROR_NO_MORE_FILES) {
+        fileError(dir, "枚举目录", code);
+    }
+    std::sort(names.begin(), names.end(), [](const auto& a, const auto& b) {
+        return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, FALSE) == CSTR_LESS_THAN;
+    });
+    std::vector<Path> result;
+    result.reserve(names.size());
+    for (const auto& name : names) {
+        result.push_back(utf8(name, dir));
+    }
+    return result;
+}
+
+FileHandle FileSystemAdapter::openRead(const Path& path) const {
+    auto handle = openFile(path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING);
+    if (describe(handle.get(), path).dwFileAttributes &
+        (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) {
+        throw Error(ErrorCode::INVALID_ARG, "需要普通文件", path);
+    }
+    return handle;
+}
+
+FileHandle FileSystemAdapter::createWrite(const Path& path) const {
+    return openFile(path, GENERIC_WRITE, 0, CREATE_NEW);
+}
+
+void FileSystemAdapter::createDirectory(const Path& path) const {
+    auto name = nativePath(path);
+    if (!CreateDirectoryW(name.c_str(), nullptr)) {
+        fileError(path, "创建目录", GetLastError());
+    }
+}
+
+void FileSystemAdapter::remove(const Path& path) const {
+    auto name = nativePath(path);
+    DWORD attrs = GetFileAttributesW(name.c_str());
+    if (attrs == INVALID_FILE_ATTRIBUTES) {
+        fileError(path, "读取属性", GetLastError());
+    }
+    if (!(attrs & FILE_ATTRIBUTE_DIRECTORY ? RemoveDirectoryW(name.c_str())
+                                          : DeleteFileW(name.c_str()))) {
+        fileError(path, "删除对象", GetLastError());
+    }
+}
+
+Path FileSystemAdapter::commitArchive(const Path& temp, const Path& target,
+                                      OverwritePolicy policy) const {
+    const auto source = nativePath(temp);
+    const auto slash = target.find_last_of("/\\");
+    const auto dot = target.find_last_of('.');
+    const auto split = dot != Path::npos && (slash == Path::npos || dot > slash)
+        ? dot : target.size();
+    Path candidate = target;
+    for (uint64_t index = 1; ; ++index) {
+        const auto destination = nativePath(candidate);
+        // 不允许跨卷复制。直接尝试重命名，避免检查与提交之间发生覆盖竞争。
+        DWORD flags = policy == OverwritePolicy::REPLACE ? MOVEFILE_REPLACE_EXISTING : 0;
+        if (MoveFileExW(source.c_str(), destination.c_str(), flags)) {
+            return candidate;
+        }
+        DWORD code = GetLastError();
+        if (policy != OverwritePolicy::UNIQUE ||
+            (code != ERROR_ALREADY_EXISTS && code != ERROR_FILE_EXISTS)) {
+            fileError(candidate, "提交归档", code);
+        }
+        candidate = target.substr(0, split) + "-" + std::to_string(index) + target.substr(split);
+    }
+}
+
+} // namespace bm

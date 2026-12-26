@@ -14,7 +14,10 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets)
 find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
 find_package(GTest 1.14 CONFIG REQUIRED)
 
-add_library(backup_core SHARED src/api/core.cpp)
+set(core_sources
+    src/core/filesystem/file_system_adapter.cpp
+)
+add_library(backup_core SHARED src/api/core.cpp ${core_sources})
 target_compile_definitions(backup_core PRIVATE BM_BUILD_DLL BM_VERSION="${PROJECT_VERSION}")
 target_include_directories(backup_core PUBLIC include PRIVATE src)
 target_link_libraries(backup_core PRIVATE OpenSSL::Crypto kernel32 advapi32)
@@ -32,7 +35,7 @@ add_custom_command(TARGET backup_master_gui POST_BUILD
     VERBATIM)
 
 enable_testing()
-add_executable(backup_core_tests tests/version_test.cpp)
+add_executable(backup_core_tests tests/version_test.cpp ${core_sources})
 target_include_directories(backup_core_tests PRIVATE src)
 target_link_libraries(backup_core_tests PRIVATE backup_core GTest::gtest_main)
 include(GoogleTest)
@@ -47,3 +50,4 @@ target_sources(backup_core_tests PRIVATE tests/error_test.cpp)
 target_sources(backup_core_tests PRIVATE tests/progress_test.cpp)
 target_sources(backup_core_tests PRIVATE tests/task_coordinator_test.cpp)
 target_sources(backup_core_tests PRIVATE tests/archive_types_test.cpp)
+target_sources(backup_core_tests PRIVATE tests/filesystem_test.cpp)
