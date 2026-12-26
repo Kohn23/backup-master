@@ -101,6 +101,8 @@ docs/report/export/BackupMaster-report.docx
 
 脚本使用 `third/plantuml/plantuml.jar` 本地渲染，把 PNG 输出到 `docs/diagrams/export/`，需要 Java 运行时。
 
+图 2-1 使用固定布局。构建脚本识别图源中的 `fixed-components` 标记后，调用 `render-components.ps1`，用 Windows System.Drawing 根据构件声明、依赖和布局坐标绘制端口与接口。直接使用 PlantUML 只能预览构件依赖，报告用图以 `build-diagrams.ps1` 的输出为准。
+
 
 ### 2.3 输入文件
 
