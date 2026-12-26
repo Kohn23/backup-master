@@ -13,3 +13,33 @@ add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN)
 find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets)
 find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
 find_package(GTest 1.14 CONFIG REQUIRED)
+
+add_library(backup_core SHARED src/api/core.cpp)
+target_compile_definitions(backup_core PRIVATE BM_BUILD_DLL BM_VERSION="${PROJECT_VERSION}")
+target_include_directories(backup_core PUBLIC include PRIVATE src)
+target_link_libraries(backup_core PRIVATE OpenSSL::Crypto kernel32 advapi32)
+
+add_executable(backup_master src/cli/main.cpp)
+set_target_properties(backup_master PROPERTIES OUTPUT_NAME backup-master)
+target_link_libraries(backup_master PRIVATE backup_core)
+
+add_executable(backup_master_gui WIN32 src/gui/main.cpp)
+set_target_properties(backup_master_gui PROPERTIES OUTPUT_NAME backup-master-gui)
+target_link_libraries(backup_master_gui PRIVATE backup_core Qt6::Widgets)
+add_custom_command(TARGET backup_master_gui POST_BUILD
+    COMMAND "$<TARGET_FILE_DIR:Qt6::Core>/windeployqt.exe"
+        --no-translations --no-compiler-runtime "$<TARGET_FILE:backup_master_gui>"
+    VERBATIM)
+
+enable_testing()
+add_executable(backup_core_tests tests/version_test.cpp)
+target_include_directories(backup_core_tests PRIVATE src)
+target_link_libraries(backup_core_tests PRIVATE backup_core GTest::gtest_main)
+include(GoogleTest)
+gtest_discover_tests(backup_core_tests DISCOVERY_MODE PRE_TEST)
+add_test(NAME cli_help COMMAND backup_master --help)
+set_tests_properties(cli_help PROPERTIES PASS_REGULAR_EXPRESSION "backup-master")
+add_test(NAME cli_unavailable COMMAND backup_master backup)
+set_tests_properties(cli_unavailable PROPERTIES WILL_FAIL TRUE)
+add_test(NAME gui_smoke COMMAND backup_master_gui --smoke-test)
+set_tests_properties(gui_smoke PROPERTIES TIMEOUT 15)

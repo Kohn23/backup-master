@@ -5,3 +5,16 @@ BackupMaster 是面向 Windows 10/11 x64 的文件备份与还原课程项目。
 最低工具链为 Visual Studio 2019 16.11（v142）和 Windows SDK 10.0.19041.0，也可使用 VS 2022（v143）。构建需要 CMake 3.24 或更高版本、Qt 6.5 及以上的兼容 MSVC x64 套件和 vcpkg。
 
 项目已完成需求与设计，旧实现保留在 Git 历史中。详见[需求分析](docs/requirements.md)、[系统设计](docs/design.md)和[文档构建说明](docs/README.md)。
+
+当前版本提供核心库、命令行、图形界面框架和测试程序。命令行支持 help 和 version。备份、还原等业务命令尚未开放。
+
+## 构建与运行
+
+将 VCPKG_ROOT 指向已初始化的 vcpkg，CMAKE_PREFIX_PATH 指向 Qt MSVC x64 套件根目录。VS 2019 基线使用 Qt 6.5.3 MSVC 2019 x64。通过 vcpkg 清单安装 OpenSSL 和 GoogleTest。
+
+    ./scripts/preflight.ps1
+    cmake -S . -B build/dev -G "Visual Studio 16 2019" -A x64 -T v142 "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
+    cmake --build build/dev --config Debug
+    ctest --test-dir build/dev -C Debug --output-on-failure --no-tests=error
+    ./build/dev/Debug/backup-master.exe --help
+    ./build/dev/Debug/backup-master-gui.exe
