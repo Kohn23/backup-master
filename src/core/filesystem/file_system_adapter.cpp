@@ -92,24 +92,7 @@ void readLink(HANDLE handle, const Path& path, FileInfo& info) {
                          static_cast<DWORD>(data.size()), &bytes, nullptr)) {
         fileError(path, "读取链接", GetLastError());
     }
-    // 两类重解析记录共用 8 字节头及两组偏移和长度，符号链接另有 4 字节标志。
-    DWORD tag{};
-    std::memcpy(&tag, data.data(), sizeof(tag));
-    info.junction = tag == IO_REPARSE_TAG_MOUNT_POINT;
-    if (!info.junction && tag != IO_REPARSE_TAG_SYMLINK) {
-        throw Error(ErrorCode::UNSUPPORTED, "不支持的重解析点", path);
-    }
-    const size_t base = info.junction ? 16 : 20;
-    WORD fields[4]{};
-    std::memcpy(fields, data.data() + 8, sizeof(fields));
-    const size_t offset = base + (fields[3] ? fields[2] : fields[0]);
-    const size_t length = fields[3] ? fields[3] : fields[1];
-    if (!length || (offset | length) % 2 || offset + length > bytes) {
-        throw Error(ErrorCode::IO, "链接目标无效", path);
-    }
-    std::wstring target(length / sizeof(wchar_t), L'\0');
-    std::memcpy(target.data(), data.data() + offset, length);
-    info.linkTarget = utf8(target, path);
+    decodeLink(data.data(), bytes, path, info);
 }
 
 struct CloseSearch {
@@ -117,6 +100,31 @@ struct CloseSearch {
 };
 
 } // namespace
+
+void decodeLink(const unsigned char* data, size_t bytes, const Path& path, FileInfo& info) {
+    // 两类重解析记录共用 8 字节头及两组偏移和长度，符号链接另有 4 字节标志。
+    if (!data || bytes < 16) {
+        throw Error(ErrorCode::IO, "链接记录不完整", path);
+    }
+    DWORD tag{};
+    std::memcpy(&tag, data, sizeof(tag));
+    info.type = EntryType::SYMLINK;
+    info.junction = tag == IO_REPARSE_TAG_MOUNT_POINT;
+    if (!info.junction && tag != IO_REPARSE_TAG_SYMLINK) {
+        throw Error(ErrorCode::UNSUPPORTED, "不支持的重解析点", path);
+    }
+    const size_t base = info.junction ? 16 : 20;
+    WORD fields[4]{};
+    std::memcpy(fields, data + 8, sizeof(fields));
+    const size_t offset = base + (fields[3] ? fields[2] : fields[0]);
+    const size_t length = fields[3] ? fields[3] : fields[1];
+    if (!length || (offset | length) % 2 || offset + length > bytes) {
+        throw Error(ErrorCode::IO, "链接目标无效", path);
+    }
+    std::wstring target(length / sizeof(wchar_t), L'\0');
+    std::memcpy(target.data(), data + offset, length);
+    info.linkTarget = utf8(target, path);
+}
 
 FileInfo FileSystemAdapter::fileInfo(const Path& path) const {
     auto handle = openFile(path, FILE_READ_ATTRIBUTES,
@@ -126,7 +134,6 @@ FileInfo FileSystemAdapter::fileInfo(const Path& path) const {
     info.id = {raw.dwVolumeSerialNumber, (uint64_t(raw.nFileIndexHigh) << 32) | raw.nFileIndexLow};
     const bool directory = (raw.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
     if (raw.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) {
-        info.type = EntryType::SYMLINK;
         info.directoryLink = directory;
         readLink(handle.get(), path, info);
     } else if (directory) {

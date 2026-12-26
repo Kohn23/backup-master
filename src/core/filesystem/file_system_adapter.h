@@ -41,5 +41,6 @@ public:
 };
 
 [[noreturn]] void fileError(const std::string& path, const char* operation, DWORD code);
+void decodeLink(const unsigned char* data, size_t bytes, const std::string& path, FileInfo& info);
 
 } // namespace bm

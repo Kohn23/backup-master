@@ -15,6 +15,7 @@ find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
 find_package(GTest 1.14 CONFIG REQUIRED)
 
 set(core_sources
+    src/core/operations/backup/directory_scanner.cpp
     src/core/codec/crypto/checksum.cpp
     src/core/archive/stream/file_stream.cpp
     src/core/filesystem/file_system_adapter.cpp
@@ -56,3 +57,4 @@ target_sources(backup_core_tests PRIVATE tests/filesystem_test.cpp)
 target_sources(backup_core_tests PRIVATE tests/byte_stream_test.cpp)
 target_sources(backup_core_tests PRIVATE tests/checksum_test.cpp)
 target_link_libraries(backup_core_tests PRIVATE OpenSSL::Crypto)
+target_sources(backup_core_tests PRIVATE tests/scanner_test.cpp)
