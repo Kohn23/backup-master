@@ -76,7 +76,7 @@ ctest --preset windows-msvc-debug --output-on-failure --no-tests=error
 | --- | --- | --- | --- |
 | BASE-01 | 公共错误类型与共享声明，`src/core/common/` | ENG-04 | 已验证 |
 | BASE-02 | 字节流接口与文件端点，`src/core/common/`、`src/core/archive/stream/` | FS-01 | 待办 |
-| BASE-03 | 进度报告与取消，`src/core/task/` | BASE-01 | 待办 |
+| BASE-03 | 进度报告与取消，`src/core/task/` | BASE-01 | 已验证 |
 | BASE-04 | 进程内备份互斥，`src/core/task/` | BASE-01 | 待办 |
 | FS-01 | Windows 文件系统适配，`src/core/filesystem/` | BASE-01 | 待办 |
 | FS-02 | 目录扫描与类型识别，`src/core/operations/backup/` | FS-01、BASE-03、ARC-01 | 待办 |
@@ -97,6 +97,8 @@ ARC-01 定义扫描所需的统一条目类型，可在 BASE-01 完成后提前�
 - **API-01**　§2.2.3，FR-API-01。公开头文件可由 C 和 C++ 引用。验证结构体大小边界、错误码与 UTF-8 消息、动态结果释放、取消句柄生命周期及异常转换。复用 ENG-03 的版本入口，业务导出函数随对应任务接入。
 
 - **BASE-01**　默认 Debug 预设构建及 CTest 验证公共头与错误对象通过。以下模块逐次执行 cmake --build --preset windows-msvc-debug 和 ctest --preset windows-msvc-debug --output-on-failure --no-tests=error，异常映射由 API-01 验证。
+
+- **BASE-03**　Progress、Cancel 通过，覆盖空任务、首次、切换、99/100 ms、完成和多线程重复请求。
 
 ## M2 基础归档读写
 
