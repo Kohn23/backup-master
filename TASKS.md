@@ -34,7 +34,7 @@
 | --- | --- | --- | --- |
 | ENG-00 | Windows 开发环境预检 | — | 已验证 |
 | ENG-01 | 根目录 CMake 工程与源码目录 | ENG-00 | 已验证 |
-| ENG-02 | vcpkg 清单与 Qt、OpenSSL、GoogleTest 发现 | ENG-01 | 待办 |
+| ENG-02 | vcpkg 清单与 Qt、OpenSSL、GoogleTest 发现 | ENG-01 | 已验证 |
 | ENG-03 | DLL、CLI、GUI 和测试目标的最小框架 | ENG-02 | 待办 |
 | ENG-04 | Debug、Release 构建与 CTest 预设 | ENG-03 | 待办 |
 | ENG-05 | 统一检查入口与失败反馈 | ENG-04 | 待办 |
@@ -59,6 +59,8 @@ ctest --preset windows-msvc-debug --output-on-failure --no-tests=error
 - **ENG-00**　运行 scripts/preflight.ps1，v142 环境通过，FS-02 权限警告 1314。指定未安装的 v143 返回 1，清空两个依赖路径时同时报告 Qt 和 vcpkg 缺失并返回 1。
 
 - **ENG-01**　cmake -S . -B build/rebase-init -G "Visual Studio 16 2019" -A x64 -T v142 配置成功。独立工程使用 C++17、MSVC 19.29 及以上。
+
+- **ENG-02**　在 build/rebase-targets 使用 vcpkg 工具链配置成功，解析 Qt 6.5.3、OpenSSL 3.5.10 和 GoogleTest 1.18.0。此前缺少 OpenSSL 时配置明确报告缺失项。
 
 ## M1 核心基础模块
 

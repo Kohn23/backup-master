@@ -9,3 +9,7 @@ if(NOT MSVC OR MSVC_VERSION LESS 1929 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
 endif()
 add_compile_options(/W4 /utf-8 "$<$<COMPILE_LANGUAGE:CXX>:/permissive->")
 add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN)
+
+find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets)
+find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
+find_package(GTest 1.14 CONFIG REQUIRED)
