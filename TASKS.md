@@ -1,6 +1,6 @@
 # BackupMaster 开发计划
 
-M0 已完成默认工具链验证，下一阶段为 M1。
+正在实现 M1 及其必要前置任务。
 
 ## 使用方式
 
@@ -74,7 +74,7 @@ ctest --preset windows-msvc-debug --output-on-failure --no-tests=error
 
 | 编号 | 任务与主要目录 | 前置 | 状态 |
 | --- | --- | --- | --- |
-| BASE-01 | 公共错误类型与共享声明，`src/core/common/` | ENG-04 | 待办 |
+| BASE-01 | 公共错误类型与共享声明，`src/core/common/` | ENG-04 | 已验证 |
 | BASE-02 | 字节流接口与文件端点，`src/core/common/`、`src/core/archive/stream/` | FS-01 | 待办 |
 | BASE-03 | 进度报告与取消，`src/core/task/` | BASE-01 | 待办 |
 | BASE-04 | 进程内备份互斥，`src/core/task/` | BASE-01 | 待办 |
@@ -95,6 +95,8 @@ ARC-01 定义扫描所需的统一条目类型，可在 BASE-01 完成后提前�
 - **FS-02**　§2.5.5、§3.2.2，FR-BK-02、FR-BK-03。先序扫描包含空目录的多层目录树，输出磁盘路径与统一条目描述。识别硬链接，不跟随软链接或目录联接。不可读项与取消均有明确结果。完整元数据采集由 FS-03 接入。
 - **CODEC-01**　§2.4、§3.2.4，NFR-QA-01。用独立已知结果校验空输入和非空输入，验证分块与一次性计算一致，覆盖 CRC 种子续算和散列不匹配。CRC-32 自行实现，SHA-256 使用 OpenSSL EVP。
 - **API-01**　§2.2.3，FR-API-01。公开头文件可由 C 和 C++ 引用。验证结构体大小边界、错误码与 UTF-8 消息、动态结果释放、取消句柄生命周期及异常转换。复用 ENG-03 的版本入口，业务导出函数随对应任务接入。
+
+- **BASE-01**　默认 Debug 预设构建及 CTest 验证公共头与错误对象通过。以下模块逐次执行 cmake --build --preset windows-msvc-debug 和 ctest --preset windows-msvc-debug --output-on-failure --no-tests=error，异常映射由 API-01 验证。
 
 ## M2 基础归档读写
 
