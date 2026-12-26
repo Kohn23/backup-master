@@ -77,7 +77,7 @@ ctest --preset windows-msvc-debug --output-on-failure --no-tests=error
 | BASE-01 | 公共错误类型与共享声明，`src/core/common/` | ENG-04 | 已验证 |
 | BASE-02 | 字节流接口与文件端点，`src/core/common/`、`src/core/archive/stream/` | FS-01 | 待办 |
 | BASE-03 | 进度报告与取消，`src/core/task/` | BASE-01 | 已验证 |
-| BASE-04 | 进程内备份互斥，`src/core/task/` | BASE-01 | 待办 |
+| BASE-04 | 进程内备份互斥，`src/core/task/` | BASE-01 | 已验证 |
 | FS-01 | Windows 文件系统适配，`src/core/filesystem/` | BASE-01 | 待办 |
 | FS-02 | 目录扫描与类型识别，`src/core/operations/backup/` | FS-01、BASE-03、ARC-01 | 待办 |
 | CODEC-01 | CRC-32 与 SHA-256，`src/core/codec/crypto/` | BASE-01 | 待办 |
@@ -99,6 +99,8 @@ ARC-01 定义扫描所需的统一条目类型，可在 BASE-01 完成后提前�
 - **BASE-01**　默认 Debug 预设构建及 CTest 验证公共头与错误对象通过。以下模块逐次执行 cmake --build --preset windows-msvc-debug 和 ctest --preset windows-msvc-debug --output-on-failure --no-tests=error，异常映射由 API-01 验证。
 
 - **BASE-03**　Progress、Cancel 通过，覆盖空任务、首次、切换、99/100 ms、完成和多线程重复请求。
+
+- **BASE-04**　TaskCoordinator 通过，12 线程竞争仅一个成功，释放后重试及停止唤醒均通过。
 
 ## M2 基础归档读写
 
