@@ -49,7 +49,7 @@ target_compile_definitions(backup_core PRIVATE BM_BUILD_DLL BM_VERSION="${PROJEC
 target_include_directories(backup_core PUBLIC include PRIVATE src)
 target_link_libraries(backup_core PRIVATE OpenSSL::Crypto kernel32 advapi32)
 
-add_executable(backup_master src/cli/main.cpp)
+add_executable(backup_master src/cli/main.cpp src/cli/automation.cpp)
 set_target_properties(backup_master PROPERTIES OUTPUT_NAME backup-master)
 target_link_libraries(backup_master PRIVATE backup_core)
 

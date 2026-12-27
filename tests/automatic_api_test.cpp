@@ -1,9 +1,24 @@
 #include "file_fixture.h"
 #include <backup/core.h>
+#include <QProcess>
 
 namespace bm::test {
 
 TEST_F(FileFixture, AutomaticApiLifecycle) {
+    // 即使整个 GoogleTest 程序一次运行，子进程也会在第一次调用 DLL 前隔离配置。
+    if (!qEnvironmentVariableIsSet("BM_API_TEST_CHILD")) {
+        wchar_t exe[32768]{};
+        ASSERT_TRUE(GetModuleFileNameW(nullptr, exe, DWORD(std::size(exe))));
+        QProcess child;
+        auto env = QProcessEnvironment::systemEnvironment();
+        env.insert("BM_API_TEST_CHILD", "1");
+        env.insert("LOCALAPPDATA", QString::fromStdString(root));
+        child.setProcessEnvironment(env);
+        child.start(QString::fromWCharArray(exe), {"--gtest_filter=FileFixture.AutomaticApiLifecycle"});
+        ASSERT_TRUE(child.waitForFinished(20000));
+        ASSERT_EQ(child.exitCode(), 0) << child.readAllStandardOutput().constData();
+        return;
+    }
     wchar_t previous[32768]{};
     DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", previous, DWORD(std::size(previous)));
     struct Cleanup {

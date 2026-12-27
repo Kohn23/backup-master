@@ -47,4 +47,33 @@ TEST_F(FileFixture, CliRoundTripAndExitCodes) {
     EXPECT_EQ(get(root + "/private/a"), get(src + "/a"));
 }
 
+TEST_F(FileFixture, CliScheduleLifecycle) {
+    wchar_t exe[32768]{};
+    ASSERT_TRUE(GetModuleFileNameW(nullptr, exe, DWORD(std::size(exe))));
+    auto cli = std::filesystem::path(exe).parent_path() / "backup-master.exe";
+    auto base = QString::fromStdString(root);
+    fs.createDirectory(root + "/src");
+    fs.createDirectory(root + "/out");
+    auto run = [&](QStringList args, int expected = 0) {
+        QProcess process;
+        auto env = QProcessEnvironment::systemEnvironment();
+        env.insert("LOCALAPPDATA", base);
+        process.setProcessEnvironment(env);
+        process.start(QString::fromStdWString(cli.wstring()), args);
+        EXPECT_TRUE(process.waitForFinished(10000));
+        EXPECT_EQ(process.exitCode(), expected) << process.readAllStandardError().constData();
+        return QString::fromUtf8(process.readAllStandardOutput());
+    };
+    auto output = run({"schedule", "add", "--task-name", "日常", "--source", base + "/src",
+                       "--archive-dir", base + "/out", "--interval", "60", "--encrypted"});
+    auto id = output.left(36);
+    ASSERT_EQ(id.size(), 36);
+    EXPECT_TRUE(run({"schedule", "list"}).contains(id));
+    run({"schedule", "remove", "--id", id, "--revision", "0"}, 1);
+    run({"schedule", "remove", "--id", id, "--revision", "1"});
+    EXPECT_FALSE(run({"schedule", "list"}).contains(id));
+    run({"schedule", "log"});
+    run({"schedule", "add", "--password", "forbidden"}, 2);
+}
+
 } // namespace bm::test
