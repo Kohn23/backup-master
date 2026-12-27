@@ -10,6 +10,8 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QElapsedTimer>
+#include <QTimer>
+#include <QMessageBox>
 
 namespace bm::test {
 
@@ -106,9 +108,15 @@ TEST_F(FileFixture, GuiRoundTripProgressAndCancel) {
     EXPECT_TRUE(field("verifyPassword")->text().isEmpty());
     EXPECT_TRUE(result->toPlainText().contains("验证成功"));
     EXPECT_TRUE(result->toPlainText().contains("LZ77"));
+    field("verifyPassword")->setText("测试口令");
+    button("verify")->click();
+    button("cancel")->click();
+    ASSERT_TRUE(wait());
+    EXPECT_TRUE(result->toPlainText().contains("取消"));
 #endif
     fs.createDirectory(root + "/out");
     nav->setCurrentRow(2);
+    ASSERT_TRUE(wait());
     field("scheduleName")->setText("自动任务");
     field("scheduleRoot")->setText(base + "/源");
     field("scheduleDir")->setText(base + "/out");
@@ -134,6 +142,43 @@ TEST_F(FileFixture, GuiRoundTripProgressAndCancel) {
     button("watchToggle")->click();
     ASSERT_TRUE(wait());
     EXPECT_EQ(button("watchToggle")->text(), "开启监测");
+    EXPECT_EQ(fs.enumerate(root + "/out").size(), 1u);
+    // 退出测试单独监测目录，避免手动备份访问同一源时的文件系统通知。
+    fs.createDirectory(root + "/exit-watch");
+    field("watchRoot")->setText(base + "/exit-watch");
+    button("watchToggle")->click();
+    ASSERT_TRUE(wait());
+    ASSERT_EQ(button("watchToggle")->text(), "停止监测");
+    nav->setCurrentRow(2);
+    button("schedulerToggle")->click();
+    ASSERT_TRUE(wait());
+    ASSERT_EQ(button("schedulerToggle")->text(), "停止调度");
+    auto answer = [&](QMessageBox::StandardButton choice) {
+        QTimer::singleShot(0, &window, [&, choice] {
+            auto box = window.findChild<QMessageBox*>();
+            ASSERT_NE(box, nullptr);
+            box->button(choice)->click();
+        });
+        window.close();
+    };
+    answer(QMessageBox::No);
+    ASSERT_TRUE(window.isVisible());
+    nav->setCurrentRow(0);
+    field("output")->setText(base + "/on-close.bkm");
+    field("password")->setText("测试口令");
+    field("confirm")->setText("测试口令");
+    button("backup")->click();
+    EXPECT_FALSE(nav->isEnabled());
+    answer(QMessageBox::Yes);
+    timer.restart();
+    while (window.isVisible() && timer.elapsed() < 8000) {
+        app.processEvents();
+        Sleep(1);
+    }
+    EXPECT_FALSE(window.isVisible());
+    EXPECT_EQ(fs.enumerate(root + "/out").size(), 1u) << "before subsequent writes";
+    put(root + "/exit-watch/later", "after close");
+    Sleep(650);
     EXPECT_EQ(fs.enumerate(root + "/out").size(), 1u);
 }
 

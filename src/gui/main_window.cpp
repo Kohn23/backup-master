@@ -403,26 +403,21 @@ public:
         message->setWordWrap(true);
         layout->addWidget(message);
         updateState();
-        if (!watch) reload();
+
         auto timer = new QTimer(this);
         connect(timer, &QTimer::timeout, this, [this] {
-            if (!isVisible() || client.busy()) return;
-            bm_execution_list* logs{};
-            if (!bm_execution_log_recent(10, &logs, nullptr)) {
-                QStringList lines;
-                for (uint64_t i = 0; i < logs->count; ++i) {
-                    const auto& r = logs->items[i];
-                    lines << QDateTime::fromSecsSinceEpoch(r.time).toString("MM-dd HH:mm:ss") +
-                        "  " + QString::fromUtf8(r.message) + "  " + QString::fromUtf8(r.archive);
-                }
-                bm_free(logs);
-                if (!lines.empty()) history(lines.join('\n'));
-            }
+            if (!isVisible() || !isEnabled()) return;
+            client.readHistory([this](QString text) {
+                if (isVisible() && isEnabled()) history(text);
+            });
         });
         timer->start(1500);
     }
 
     std::function<void(QString)> history = [](QString) {};
+    void ensureLoaded() {
+        if (!list && !realtime) reload();
+    }
 
 private:
     enum class Action { SAVE, REMOVE, START, STOP, SECRET };
@@ -433,13 +428,23 @@ private:
     }
 
     void reload(QString selected = {}) {
-        bm_schedule_list_result* result{};
-        bm_error error{};
-        if (bm_schedule_list(&result, &error)) {
-            message->setText(QString::fromUtf8(error.message));
-            return;
-        }
-        list.reset(result);
+        auto result = std::make_shared<decltype(list)>(nullptr, bm_free);
+        client.runManagement([result](bm_error& error) {
+            bm_schedule_list_result* raw{};
+            int code = bm_schedule_list(&raw, &error);
+            result->reset(raw);
+            return code;
+        }, [this, selected, result](int code, QString text) {
+            if (code) {
+                message->setText(text);
+                return;
+            }
+            list = std::move(*result);
+            populate(selected);
+        });
+    }
+
+    void populate(const QString& selected) {
         QSignalBlocker block(tasks);
         tasks->clear();
         tasks->addItem("＋ 新建任务");
@@ -690,7 +695,16 @@ MainWindow::MainWindow() {
         if (!active && exiting) close();
     });
     connect(nav, &QListWidget::currentRowChanged, pages, &QStackedWidget::setCurrentIndex);
-    connect(nav, &QListWidget::currentRowChanged, this, [=] {
+    connect(&client, &CoreClient::backgroundFinished, this, [this] {
+        if (exiting) close();
+    });
+    connect(&client, &CoreClient::shutdownFailed, this, [this](QString reason) {
+        exiting = false;
+        setEnabled(true);
+        QMessageBox::warning(this, "后台任务停止失败", reason);
+    });
+    connect(nav, &QListWidget::currentRowChanged, this, [=](int index) {
+        if (pages->widget(index) == schedule) schedule->ensureLoaded();
         for (auto edit : pages->findChildren<QLineEdit*>()) {
             if (edit->echoMode() == QLineEdit::Password) edit->clear();
         }
@@ -734,13 +748,9 @@ void MainWindow::closeEvent(QCloseEvent* event) {
         return;
     }
     exiting = true;
-    if (client.busy()) {
-        client.cancelCurrent();
-        event->ignore();
-    } else if (client.realtimeId || client.schedulerRunning) {
-        client.shutdown();
-        event->ignore();
-    } else {
-        event->accept();
-    }
+    setEnabled(false);
+    client.cancelCurrent();
+    if (!client.managing() && (client.realtimeId || client.schedulerRunning)) client.shutdown();
+    if (client.busy() || client.draining()) event->ignore();
+    else event->accept();
 }

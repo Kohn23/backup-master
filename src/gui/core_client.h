@@ -27,6 +27,9 @@ public:
     void cancelCurrent();
     void runManagement(std::function<int(bm_error&)> work, std::function<void(int, QString)> done);
     void shutdown();
+    void readHistory(std::function<void(QString)> done);
+    bool draining() const { return historyWorker || stopWorker; }
+    bool managing() const { return worker && !token; }
     static void onRealtimeProgress(const bm_progress* info, void* context);
     uint64_t realtimeId{};
     bool schedulerRunning{};
@@ -34,6 +37,8 @@ public:
 
 signals:
     void managementBusy(bool active);
+    void backgroundFinished();
+    void shutdownFailed(QString reason);
     void realtimeProgress(QString text);
     void progress(int phase, int percent, QString path);
     void taskFinished(int code, QString message, QString archive);
@@ -44,4 +49,6 @@ private:
     static void onProgress(const bm_progress* info, void* context);
     bm_cancel_t token{};
     QThread* worker{};
+    QThread* historyWorker{};
+    QThread* stopWorker{};
 };

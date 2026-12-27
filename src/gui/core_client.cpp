@@ -1,4 +1,5 @@
 #include "core_client.h"
+#include <QDateTime>
 #include <memory>
 #include <windows.h>
 
@@ -12,6 +13,12 @@ CoreClient::~CoreClient() {
         cancelCurrent();
         worker->wait();
         delete worker;
+    }
+    for (auto pending : {historyWorker, stopWorker}) {
+        if (pending) {
+            pending->wait();
+            delete pending;
+        }
     }
     if (realtimeId) bm_realtime_stop(realtimeId, nullptr);
     if (schedulerRunning) bm_scheduler_stop(nullptr);
@@ -43,25 +50,67 @@ void CoreClient::runManagement(std::function<int(bm_error&)> work,
         delete worker;
         worker = nullptr;
         done(result->code, QString::fromUtf8(result->message));
-        emit managementBusy(false);
+        if (!worker) emit managementBusy(false);
     }, Qt::QueuedConnection);
     emit managementBusy(true);
     worker->start();
 }
 
 void CoreClient::shutdown() {
+    if (stopWorker) return;
     auto session = realtimeId;
     auto scheduler = schedulerRunning;
-    runManagement([session, scheduler](bm_error& error) {
-        int code = session ? bm_realtime_stop(session, &error) : BM_OK;
-        if (scheduler && !code) code = bm_scheduler_stop(&error);
-        return code;
-    }, [this](int code, const QString& message) {
-        if (!code) {
-            realtimeId = 0;
-            schedulerRunning = false;
-        } else emit taskFinished(code, message, {});
+    auto error = std::make_shared<bm_error>();
+    stopWorker = QThread::create([session, scheduler, error] {
+        if (session) {
+            int code = bm_realtime_stop(session, error.get());
+            if (code && code != BM_ERR_NOT_FOUND) return;
+            *error = {};
+        }
+        if (scheduler) bm_scheduler_stop(error.get());
     });
+    connect(stopWorker, &QThread::finished, this, [this, error] {
+        stopWorker->wait();
+        delete stopWorker;
+        stopWorker = nullptr;
+        if (error->code) {
+            emit shutdownFailed(QString::fromUtf8(error->message));
+            return;
+        }
+        realtimeId = 0;
+        schedulerRunning = false;
+        emit backgroundFinished();
+    }, Qt::QueuedConnection);
+    stopWorker->start();
+}
+
+void CoreClient::readHistory(std::function<void(QString)> done) {
+    if (draining() || busy()) return;
+    auto text = std::make_shared<QString>();
+    historyWorker = QThread::create([text] {
+        bm_execution_list* logs{};
+        bm_error error{};
+        if (bm_execution_log_recent(10, &logs, &error)) {
+            *text = QString::fromUtf8(error.message);
+            return;
+        }
+        std::unique_ptr<void, decltype(&bm_free)> owner(logs, bm_free);
+        QStringList lines;
+        for (uint64_t i = 0; i < logs->count; ++i) {
+            const auto& r = logs->items[i];
+            lines << QDateTime::fromSecsSinceEpoch(r.time).toString("MM-dd HH:mm:ss") +
+                "  " + QString::fromUtf8(r.message) + "  " + QString::fromUtf8(r.archive);
+        }
+        *text = lines.join('\n');
+    });
+    connect(historyWorker, &QThread::finished, this, [this, text, done = std::move(done)] {
+        historyWorker->wait();
+        delete historyWorker;
+        historyWorker = nullptr;
+        if (!busy() && !text->isEmpty()) done(*text);
+        emit backgroundFinished();
+    }, Qt::QueuedConnection);
+    historyWorker->start();
 }
 
 void CoreClient::cancelCurrent() {
