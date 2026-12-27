@@ -232,6 +232,10 @@ FileHandle FileSystemAdapter::lockDirectory(const Path& path, DWORD access) cons
     return handle;
 }
 
+FileHandle FileSystemAdapter::openAttributes(const Path& path, DWORD access) const {
+    return openFile(path, access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, OPEN_EXISTING);
+}
+
 FileHandle FileSystemAdapter::openRead(const Path& path) const {
     auto handle = openFile(path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING);
     if (describe(handle.get(), path).dwFileAttributes &
@@ -263,6 +267,14 @@ void FileSystemAdapter::removeCreated(const Path& path, FileId expected) const {
                            OPEN_EXISTING);
     if (identity(handle.get(), path) != expected) {
         throw Error(ErrorCode::CONFLICT, "路径已被其他对象替换，已保留", path);
+    }
+    if (describe(handle.get(), path).dwFileAttributes & FILE_ATTRIBUTE_READONLY) {
+        auto attr = openAttributes(path, FILE_WRITE_ATTRIBUTES);
+        FILE_BASIC_INFO basic{};
+        basic.FileAttributes = FILE_ATTRIBUTE_NORMAL;
+        if (!SetFileInformationByHandle(attr.get(), FileBasicInfo, &basic, sizeof(basic))) {
+            fileError(path, "清除只读属性", GetLastError());
+        }
     }
     FILE_DISPOSITION_INFO info{TRUE};
     if (!SetFileInformationByHandle(handle.get(), FileDispositionInfo, &info, sizeof(info))) {

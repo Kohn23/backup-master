@@ -1,6 +1,7 @@
 #pragma once
 
 #include "destination.h"
+#include "core/filesystem/metadata_service.h"
 #include "core/archive/archive_factory.h"
 #include "core/task/progress.h"
 
@@ -8,6 +9,7 @@ namespace bm {
 
 struct RestoreOptions {
     std::string archivePath, destDir;
+    MetadataMode metadata = MetadataMode::BEST_EFFORT;
 };
 
 struct RestorePlan {
@@ -34,6 +36,7 @@ using RollbackReport = std::vector<ResidualItem>;
 
 struct RestoreResult {
     uint64_t files{}, directories{}, links{};
+    std::vector<ResidualItem> warnings;
 };
 
 class RestoreService {
@@ -49,6 +52,7 @@ private:
                       ProgressReporter& progress, const CancelToken& cancel, class RestoreGuard& guard);
     const ArchiveFactory& archives;
     RollbackReport residual;
+    std::vector<ResidualItem> warnings;
     FileSystemAdapter disk;
 };
 

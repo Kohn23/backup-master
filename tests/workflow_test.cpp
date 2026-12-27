@@ -68,7 +68,10 @@ TEST_F(Workflow, StructSizesAndPreflight) {
     EXPECT_EQ(saved.archive_path, nullptr);
     EXPECT_EQ(saved.entry_count, 99u);
     auto bytes = get(archive);
-    bytes[160] ^= 1;
+    // 元数据长度依文件系统而异，定位已知的文件负载，避免破坏条目头。
+    auto payload = bytes.find(std::string(256, 'z'));
+    ASSERT_NE(payload, bytes.npos);
+    bytes[payload] ^= 1;
     put(archive, bytes);
     EXPECT_EQ(bm_restore_execute(&restore, &restored, nullptr, nullptr, nullptr, &error), BM_ERR_INTEGRITY);
     EXPECT_FALSE(fs.exists(dest));

@@ -15,6 +15,7 @@ find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
 find_package(GTest 1.14 CONFIG REQUIRED)
 
 set(core_sources
+    src/core/filesystem/metadata_service.cpp
     src/core/codec/stream/cipher_stream.cpp
     src/core/codec/crypto/aes_cbc_cipher.cpp
     src/core/codec/stream/compression_stream.cpp
@@ -58,6 +59,7 @@ enable_testing()
 add_executable(backup_core_tests
     ${core_sources}
     tests/api_test.cpp
+    tests/metadata_test.cpp
     tests/aes_test.cpp
     tests/compression_stream_test.cpp
     tests/lz77_codec_test.cpp

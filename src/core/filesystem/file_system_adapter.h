@@ -37,6 +37,7 @@ public:
     Path absolutePath(const Path& path) const;
     std::wstring finalPath(const Path& path) const;
     FileHandle lockDirectory(const Path& path, DWORD access = FILE_READ_ATTRIBUTES) const;
+    FileHandle openAttributes(const Path& path, DWORD access) const;
     FileHandle openRead(const Path& path) const;
     FileHandle createWrite(const Path& path) const;
     void createDirectory(const Path& path) const;

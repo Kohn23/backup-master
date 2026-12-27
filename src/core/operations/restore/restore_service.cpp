@@ -69,6 +69,12 @@ void RestoreService::writeEntries(FileHandle& file, const RestoreOptions& option
     auto reader = archives.createReader(file, {}, options.archivePath);
     std::vector<char> buffer(65536);
     uint64_t done = 0;
+    auto applyMetadata = [&](const ArchiveEntry& entry) {
+        if (!entry.metadata) return;
+        auto path = options.destDir + "/" + entry.path;
+        auto reason = MetadataService(disk).restoreMetadata(path, *entry.metadata, options.metadata);
+        if (!reason.empty()) warnings.push_back({entry.path, std::move(reason)});
+    };
     for (const auto& expected : plan.entries) {
         cancel.check();
         auto e = reader->nextEntry();
@@ -91,8 +97,14 @@ void RestoreService::writeEntries(FileHandle& file, const RestoreOptions& option
             progress.report(Phase::RESTORE, done, plan.bytes, e->path);
         }
         sink.flush();
+        output.reset();
+        applyMetadata(*e);
     }
     reader->finish();
+    for (auto it = plan.directories.rbegin(); it != plan.directories.rend(); ++it) {
+        cancel.check();
+        applyMetadata(plan.entries[*it]);
+    }
     progress.report(Phase::RESTORE, done, plan.bytes, {}, true);
     cancel.check();
 }
@@ -100,9 +112,10 @@ void RestoreService::writeEntries(FileHandle& file, const RestoreOptions& option
 RestoreResult RestoreService::restore(const RestoreOptions& input, ProgressReporter& progress,
                                       const CancelToken& cancel) {
     residual.clear();
+    warnings.clear();
     progress.reportPhase(Phase::VALIDATE);
     cancel.check();
-    RestoreOptions options{disk.absolutePath(input.archivePath), disk.absolutePath(input.destDir)};
+    RestoreOptions options{disk.absolutePath(input.archivePath), disk.absolutePath(input.destDir), input.metadata};
     PathValidator::checkPathConflicts(options.destDir);
     auto file = disk.openRead(options.archivePath);
     auto plan = preparePlan(file, options, progress, cancel);
@@ -133,7 +146,7 @@ RestoreResult RestoreService::restore(const RestoreOptions& input, ProgressRepor
         }
         writeEntries(file, options, plan, progress, cancel, guard);
         guard.commit();
-        return {plan.files.size(), plan.directories.size(), plan.links.size()};
+        return {plan.files.size(), plan.directories.size(), plan.links.size(), std::move(warnings)};
     } catch (...) {
         try { progress.reportPhase(Phase::CLEANUP); } catch (...) {}
         residual = guard.rollback();

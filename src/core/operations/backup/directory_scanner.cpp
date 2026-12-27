@@ -1,4 +1,5 @@
 #include "directory_scanner.h"
+#include "core/filesystem/metadata_service.h"
 #include <map>
 
 namespace bm {
@@ -63,6 +64,9 @@ std::vector<ScannedEntry> DirectoryScanner::scan(const std::string& sourceRoot,
         }
         if (entry.linkTarget) {
             entry.dataLen = entry.linkTarget->size();
+        }
+        if (entry.type != EntryType::HARDLINK) {
+            entry.metadata = MetadataService(fs).readMetadata(diskPath);
         }
         result.push_back({std::move(diskPath), std::move(entry)});
     }
