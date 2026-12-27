@@ -1,6 +1,6 @@
 #pragma once
 
-#include "execution_log.h"
+#include "retention_manager.h"
 #include <condition_variable>
 #include <thread>
 #include <map>
@@ -22,7 +22,7 @@ private:
 class BackupScheduler {
 public:
     BackupScheduler(std::string directory, BackupService& service, ExecutionLog& log)
-        : store(std::move(directory)), backups(service), records(log) {}
+        : store(std::move(directory)), backups(service), records(log), retention(log) {}
     ~BackupScheduler() { stop(); }
     void start();
     void stop();
@@ -44,6 +44,7 @@ private:
     ScheduleStore store;
     BackupService& backups;
     ExecutionLog& records;
+    RetentionManager retention;
     std::mutex lifecycle, mutex;
     std::condition_variable changed;
     std::thread schedulerThread, workerThread;

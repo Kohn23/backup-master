@@ -1,6 +1,7 @@
 #include "file_fixture.h"
 #include <backup/core.h>
 #include <QProcess>
+#include <atomic>
 
 namespace bm::test {
 
@@ -21,6 +22,11 @@ TEST_F(FileFixture, AutomaticApiLifecycle) {
     }
     wchar_t previous[32768]{};
     DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", previous, DWORD(std::size(previous)));
+    struct Observer {
+        std::atomic<int> calls{};
+        std::atomic<int> stopCode{BM_OK};
+        std::atomic<uint64_t> id{};
+    } observer;
     struct Cleanup {
         const wchar_t* previous;
         uint64_t session{};
@@ -30,10 +36,19 @@ TEST_F(FileFixture, AutomaticApiLifecycle) {
             SetEnvironmentVariableW(L"LOCALAPPDATA", previous);
         }
     } cleanup{n ? previous : nullptr};
-    ASSERT_TRUE(SetEnvironmentVariableW(L"LOCALAPPDATA", std::filesystem::u8path(root).c_str()));
     auto src = root + "/src", out = root + "/out";
     fs.createDirectory(src);
     fs.createDirectory(out);
+    ASSERT_TRUE(SetEnvironmentVariableW(L"LOCALAPPDATA", nullptr));
+    bm_schedule_list_result* unavailable{};
+    EXPECT_EQ(bm_schedule_list(&unavailable, nullptr), BM_ERR_IO);
+    auto archive = root + "/manual.bkm";
+    put(src + "/data", "manual");
+    bm_backup_options manual{sizeof(manual), src.c_str(), archive.c_str()};
+    bm_backup_result saved{sizeof(saved)};
+    ASSERT_EQ(bm_backup_execute(&manual, &saved, nullptr, nullptr, nullptr, nullptr), BM_OK);
+    bm_free(saved.archive_path);
+    ASSERT_TRUE(SetEnvironmentVariableW(L"LOCALAPPDATA", std::filesystem::u8path(root).c_str()));
     bm_schedule_config config{};
     config.struct_size = sizeof(config);
     config.name = "任务";
@@ -62,7 +77,12 @@ TEST_F(FileFixture, AutomaticApiLifecycle) {
     ASSERT_EQ(bm_schedule_remove(id, revision, &revision, &error), BM_OK);
     ASSERT_EQ(bm_scheduler_stop(&error), BM_OK);
     config.encrypted = 0;
-    ASSERT_EQ(bm_realtime_start(&config, nullptr, nullptr, nullptr, &cleanup.session, &error), BM_OK);
+    auto callback = [](const bm_progress*, void* data) {
+        auto& state = *static_cast<Observer*>(data);
+        if (!state.calls++) state.stopCode = bm_realtime_stop(state.id, nullptr);
+    };
+    ASSERT_EQ(bm_realtime_start(&config, nullptr, callback, &observer, &cleanup.session, &error), BM_OK);
+    observer.id = cleanup.session;
     put(src + "/test.txt", "data");
     for (int i = 0; i < 100 && fs.enumerate(out).empty(); ++i) Sleep(50);
     EXPECT_EQ(bm_realtime_stop(cleanup.session, &error), BM_OK);
@@ -73,6 +93,20 @@ TEST_F(FileFixture, AutomaticApiLifecycle) {
     EXPECT_EQ(logs->items[0].code, BM_OK);
     EXPECT_TRUE(fs.exists(logs->items[0].archive));
     bm_free(logs);
+    EXPECT_EQ(observer.stopCode.load(), BM_ERR_BUSY);
+    auto calls = observer.calls.load();
+    EXPECT_GT(calls, 0);
+    for (int i = 0; i < 3; ++i) {
+        ASSERT_EQ(bm_scheduler_start(&error), BM_OK);
+        ASSERT_EQ(bm_realtime_start(&config, nullptr, callback, &observer, &cleanup.session, &error), BM_OK);
+        ASSERT_EQ(bm_realtime_stop(cleanup.session, &error), BM_OK);
+        cleanup.session = 0;
+        put(src + "/test.txt", "after stop");
+        ASSERT_EQ(bm_scheduler_stop(&error), BM_OK);
+    }
+    Sleep(600);
+    EXPECT_EQ(observer.calls.load(), calls);
+    EXPECT_EQ(fs.enumerate(out).size(), 1u);
 }
 
 } // namespace bm::test

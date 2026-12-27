@@ -9,7 +9,7 @@ namespace {
 using namespace bm;
 using namespace bm::api;
 
-CoreRuntime& runtime() { return CoreRuntime::instance(); }
+CoreRuntime::Automation& runtime() { return CoreRuntime::instance().automation(); }
 
 void require(bool valid) {
     if (!valid) throw Error(ErrorCode::INVALID_ARG, "自动化任务参数不完整或无效");
