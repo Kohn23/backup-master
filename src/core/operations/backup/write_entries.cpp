@@ -54,6 +54,7 @@ uint64_t writeEntries(const std::vector<ScannedEntry>& entries, ArchiveWriter& w
             writer.writeEntry(item.entry, &source, cancel);
         } else {
             writer.writeEntry(item.entry, nullptr, cancel);
+            done += item.entry.dataLen;
         }
     }
     progress.report(Phase::WRITE, done, total, {}, true);

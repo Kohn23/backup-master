@@ -1,4 +1,5 @@
 #include "backup_service.h"
+#include "core/filesystem/special_file_handler.h"
 #include "core/common/path_validator.h"
 #include <filesystem>
 #include <atomic>
@@ -79,8 +80,8 @@ BackupResult BackupService::backup(const BackupOptions& input, ProgressReporter&
     if (entries.empty()) throw Error(ErrorCode::FILTER_EMPTY, "源目录没有可备份的条目", input.sourceRoot);
     for (const auto& item : entries) {
         cancel.check();
-        if (item.entry.type != EntryType::DIRECTORY && item.entry.type != EntryType::REGULAR) {
-            throw Error(ErrorCode::UNSUPPORTED, "当前仅支持普通文件和目录", item.diskPath);
+        if (!SpecialFileHandler::isSupported(item.entry.type)) {
+            throw Error(ErrorCode::UNSUPPORTED, "不支持备份此类型", item.diskPath);
         }
     }
 

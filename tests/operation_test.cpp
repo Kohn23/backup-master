@@ -203,19 +203,22 @@ TEST_F(Operation, LockedArchiveAcrossBothPasses) {
     fs.remove(archive);
 }
 
-TEST_F(Operation, RejectLinksAndCleanupPartialBackup) {
+TEST_F(Operation, LinkRoundTripAndCleanupPartialBackup) {
     auto src = root + "/src", archive = root + "/archive";
     fs.createDirectory(src);
     fs.createDirectory(root + "/outside");
     junction(src + "/alias", fs.absolutePath(root + "/outside"));
     BackupService service(tasks, factory);
-    try {
-        service.backup({src, archive}, progress, cancel);
-        FAIL();
-    } catch (const Error& error) {
-        EXPECT_EQ(error.code(), ErrorCode::UNSUPPORTED);
-    }
-    EXPECT_FALSE(fs.exists(archive));
+    service.backup({src, archive}, progress, cancel);
+    auto dest = root + "/restored";
+    auto result = RestoreService(factory).restore({archive, dest}, progress, cancel);
+    EXPECT_EQ(result.links, 1u);
+    auto info = fs.fileInfo(dest + "/alias");
+    EXPECT_TRUE(info.junction);
+    EXPECT_EQ(info.linkTarget, fs.absolutePath(root + "/outside"));
+    fs.remove(dest + "/alias");
+    fs.remove(dest);
+    fs.remove(archive);
     fs.remove(src + "/alias");
     put(src + "/a", "abc");
     put(src + "/b", "def");
@@ -227,6 +230,41 @@ TEST_F(Operation, RejectLinksAndCleanupPartialBackup) {
     EXPECT_EQ(get(archive), "previous");
     EXPECT_EQ(fs.enumerate(root).size(), 3u);
     EXPECT_EQ(get(src + "/b"), "def");
+}
+
+TEST_F(Operation, HardAndSymbolicLinksPreserveIdentityAndTarget) {
+    auto src = root + "/src", archive = root + "/links.bkm", dest = root + "/dest";
+    fs.createDirectory(src);
+    put(src + "/a", "original");
+    std::filesystem::create_hard_link(std::filesystem::u8path(src + "/a"), std::filesystem::u8path(src + "/b"));
+    ASSERT_TRUE(CreateSymbolicLinkW(std::filesystem::u8path(src + "/c").c_str(), L"a",
+                                    SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE)) << GetLastError();
+    BackupService(tasks, factory).backup({src, archive}, progress, cancel);
+    auto result = RestoreService(factory).restore({archive, dest}, progress, cancel);
+    EXPECT_EQ(result.links, 2u);
+    EXPECT_EQ(fs.fileInfo(dest + "/a").id, fs.fileInfo(dest + "/b").id);
+    EXPECT_EQ(fs.fileInfo(dest + "/c").linkTarget, "a");
+    put(dest + "/a", "updated");
+    EXPECT_EQ(get(dest + "/b"), "updated");
+    EXPECT_EQ(get(dest + "/c"), "updated");
+    EXPECT_EQ(get(src + "/a"), "original");
+}
+
+TEST_F(Operation, UnsupportedTypeRejectedBeforeRestore) {
+    auto path = root + "/unsupported.bkm";
+    auto writer = factory.createWriter(fs.createWrite(path));
+    ArchiveEntry e;
+    e.path = "pipe";
+    e.type = EntryType::PIPE;
+    writer->writeEntry(e, nullptr, cancel);
+    writer->finish(cancel);
+    try {
+        RestoreService(factory).restore({path, root + "/dest"}, progress, cancel);
+        FAIL();
+    } catch (const Error& error) {
+        EXPECT_EQ(error.code(), ErrorCode::UNSUPPORTED);
+    }
+    EXPECT_FALSE(fs.exists(root + "/dest"));
 }
 
 } // namespace bm::test

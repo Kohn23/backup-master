@@ -91,11 +91,7 @@ RestorePlan RestoreService::preparePlan(FileHandle& file, const RestoreOptions& 
         if (entries.size() != index) throw Error(ErrorCode::FORMAT, "归档序号不一致", e.path);
         entries.push_back(e);
     });
-    auto plan = RestorePlanner(options.destDir).buildPlan(std::move(entries));
-    if (!plan.links.empty()) {
-        throw Error(ErrorCode::UNSUPPORTED, "当前版本不支持还原链接", plan.entries[plan.links[0]].path);
-    }
-    return plan;
+    return RestorePlanner(options.destDir).buildPlan(std::move(entries));
 }
 
 } // namespace bm

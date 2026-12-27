@@ -189,6 +189,10 @@ std::vector<Path> FileSystemAdapter::enumerate(const Path& dir,
     return result;
 }
 
+std::wstring FileSystemAdapter::nativeName(const Path& path) {
+    return nativePath(path);
+}
+
 bool FileSystemAdapter::exists(const Path& path) const {
     auto name = nativePath(path);
     if (GetFileAttributesW(name.c_str()) != INVALID_FILE_ATTRIBUTES) return true;

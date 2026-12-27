@@ -1,4 +1,5 @@
 #include "restore_service.h"
+#include "core/filesystem/special_file_handler.h"
 #include "core/archive/stream/file_stream.h"
 #include <filesystem>
 
@@ -23,7 +24,8 @@ public:
             item.lock = disk.lockDirectory(item.path);
             handle = item.lock.get();
         }
-        item.id = disk.identity(handle, item.path);
+        if (handle) item.id = disk.identity(handle, item.path);
+        else item.id = disk.fileInfo(item.path).id;
     }
 
     void commit() noexcept {
@@ -101,6 +103,17 @@ void RestoreService::writeEntries(FileHandle& file, const RestoreOptions& option
         applyMetadata(*e);
     }
     reader->finish();
+    for (auto type : {EntryType::SYMLINK, EntryType::HARDLINK}) {
+        for (auto index : plan.links) {
+            cancel.check();
+            const auto& link = plan.entries[index];
+            if (link.type != type) continue;
+            SpecialFileHandler::restore(link, options.destDir, [&](const auto& path) {
+                guard.trackCreated(path, type);
+            });
+            if (type == EntryType::SYMLINK) applyMetadata(link);
+        }
+    }
     for (auto it = plan.directories.rbegin(); it != plan.directories.rend(); ++it) {
         cancel.check();
         applyMetadata(plan.entries[*it]);
