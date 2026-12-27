@@ -15,6 +15,7 @@ find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
 find_package(GTest 1.14 CONFIG REQUIRED)
 
 set(core_sources
+    src/core/operations/backup/filter_engine.cpp
     src/core/filesystem/special_file_handler.cpp
     src/core/filesystem/metadata_service.cpp
     src/core/codec/stream/cipher_stream.cpp
@@ -60,6 +61,7 @@ enable_testing()
 add_executable(backup_core_tests
     ${core_sources}
     tests/api_test.cpp
+    tests/filter_test.cpp
     tests/metadata_test.cpp
     tests/aes_test.cpp
     tests/compression_stream_test.cpp

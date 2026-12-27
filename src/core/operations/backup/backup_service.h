@@ -1,6 +1,6 @@
 #pragma once
 
-#include "directory_scanner.h"
+#include "filter_engine.h"
 #include "core/archive/archive_factory.h"
 #include "core/task/task_coordinator.h"
 
@@ -9,6 +9,7 @@ namespace bm {
 struct BackupOptions {
     std::string sourceRoot, archivePath;
     OverwritePolicy overwrite = OverwritePolicy::UNIQUE;
+    FilterCriteria filter{};
 };
 
 struct BackupResult {

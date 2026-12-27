@@ -76,8 +76,12 @@ BackupResult BackupService::backup(const BackupOptions& input, ProgressReporter&
         disk.fileInfo(options.archivePath).type != EntryType::REGULAR)) {
         throw Error(ErrorCode::CONFLICT, "目标归档已存在或类型错误", input.archivePath);
     }
-    auto entries = scanner.scan(options.sourceRoot, cancel, progress);
-    if (entries.empty()) throw Error(ErrorCode::FILTER_EMPTY, "源目录没有可备份的条目", input.sourceRoot);
+    FilterEngine::validate(options.filter);
+    auto scanned = scanner.scan(options.sourceRoot, cancel, progress);
+    auto selection = FilterEngine{}.apply(scanned, options.filter, options.sourceRoot, cancel);
+    std::vector<ScannedEntry> entries;
+    entries.reserve(selection.indices.size());
+    for (auto i : selection.indices) entries.push_back(std::move(scanned[i]));
     for (const auto& item : entries) {
         cancel.check();
         if (!SpecialFileHandler::isSupported(item.entry.type)) {
