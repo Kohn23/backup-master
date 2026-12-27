@@ -76,12 +76,12 @@ public:
     }
 
 protected:
-    void requirePaths(QLineEdit* a, QLineEdit* b) {
+    void requirePaths(QLineEdit* a, QLineEdit* b = nullptr) {
         auto update = [=] {
-            start->setEnabled(!a->text().trimmed().isEmpty() && !b->text().trimmed().isEmpty());
+            start->setEnabled(!a->text().trimmed().isEmpty() && (!b || !b->text().trimmed().isEmpty()));
         };
         connect(a, &QLineEdit::textChanged, this, update);
-        connect(b, &QLineEdit::textChanged, this, update);
+        if (b) connect(b, &QLineEdit::textChanged, this, update);
     }
     QFormLayout* form;
     QPushButton* start;
@@ -252,6 +252,27 @@ public:
     QLineEdit* archive;
 };
 
+
+#ifndef BM_DISABLE_VERIFY
+class VerifyPage final : public OperationPage {
+public:
+    explicit VerifyPage(std::function<void(QString, OptionsPtr)> verify)
+        : OperationPage("验证备份", "只读检查整个归档的格式和数据完整性。", "开始验证") {
+        archive = pathField(form, "归档文件", "选择 .bkm 文件", "verifyPath", Selection::OPEN);
+        auto password = passwordBox("verifyPassword", "仅加密归档需要密码");
+        form->addRow("解密密码", password);
+        start->setObjectName("verify");
+        requirePaths(archive);
+        connect(start, &QPushButton::clicked, this, [=] {
+            auto settings = std::make_shared<TaskOptions>();
+            settings->password = password->text().toUtf8();
+            password->clear();
+            verify(archive->text(), settings);
+        });
+    }
+    QLineEdit* archive;
+};
+#endif
 
 struct AutomationInput {
     QByteArray id, name, source, directory, prefix;
@@ -651,6 +672,14 @@ MainWindow::MainWindow() {
     auto realtime = new RealtimePage(client);
     pages->addWidget(schedule);
     pages->addWidget(realtime);
+#ifndef BM_DISABLE_VERIFY
+    nav->addItem("验证备份");
+    auto verify = new VerifyPage([=](QString archive, OptionsPtr settings) {
+        begin();
+        client.runVerify(archive, settings);
+    });
+    pages->addWidget(verify);
+#endif
     schedule->history = realtime->history = [status](QString text) { status->showHistory(text); };
     connect(&client, &CoreClient::realtimeProgress, this, [=](QString text) {
         if (!client.busy() && realtime->isVisible()) status->showHistory(text);
@@ -671,7 +700,12 @@ MainWindow::MainWindow() {
         status->finish(code, message);
         pages->setEnabled(true);
         nav->setEnabled(true);
-        if (!path.isEmpty()) restore->archive->setText(path);
+        if (!path.isEmpty()) {
+            restore->archive->setText(path);
+#ifndef BM_DISABLE_VERIFY
+            verify->archive->setText(path);
+#endif
+        }
         if (exiting) close();
     });
     setStyleSheet(R"(

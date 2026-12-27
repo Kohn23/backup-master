@@ -94,6 +94,19 @@ TEST_F(FileFixture, GuiRoundTripProgressAndCancel) {
     ASSERT_TRUE(wait());
     EXPECT_TRUE(field("decrypt")->text().isEmpty());
     EXPECT_EQ(get(root + "/encrypted/data"), get(src + "/data"));
+#ifndef BM_DISABLE_VERIFY
+    nav->setCurrentRow(4);
+    field("verifyPassword")->setText("错误");
+    button("verify")->click();
+    ASSERT_TRUE(wait());
+    EXPECT_TRUE(result->toPlainText().contains("密码错误"));
+    field("verifyPassword")->setText("测试口令");
+    button("verify")->click();
+    ASSERT_TRUE(wait());
+    EXPECT_TRUE(field("verifyPassword")->text().isEmpty());
+    EXPECT_TRUE(result->toPlainText().contains("验证成功"));
+    EXPECT_TRUE(result->toPlainText().contains("LZ77"));
+#endif
     fs.createDirectory(root + "/out");
     nav->setCurrentRow(2);
     field("scheduleName")->setText("自动任务");

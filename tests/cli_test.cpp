@@ -45,6 +45,15 @@ TEST_F(FileFixture, CliRoundTripAndExitCodes) {
          "--metadata", "none"}, 0);
     EXPECT_EQ(fs.enumerate(root + "/private"), std::vector<std::string>{"a"});
     EXPECT_EQ(get(root + "/private/a"), get(src + "/a"));
+#ifndef BM_DISABLE_VERIFY
+    run({"verify", "--archive", archive, "--dest", base}, 2);
+    run({"verify", "--archive", archive}, 1);
+    run({"verify", "--archive", archive, "--password-stdin"}, 0);
+    put(archive.toStdString(), "invalid");
+    run({"verify", "--archive", archive}, 1);
+#else
+    run({"verify", "--archive", archive}, 2);
+#endif
 }
 
 TEST_F(FileFixture, CliScheduleLifecycle) {

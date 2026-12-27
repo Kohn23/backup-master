@@ -21,6 +21,9 @@ public:
     ~CoreClient() override;
     void runBackup(QString sourceRoot, QString archivePath, OptionsPtr options);
     void runRestore(QString archivePath, QString destDir, OptionsPtr options);
+#ifndef BM_DISABLE_VERIFY
+    void runVerify(QString archivePath, OptionsPtr options);
+#endif
     void cancelCurrent();
     void runManagement(std::function<int(bm_error&)> work, std::function<void(int, QString)> done);
     void shutdown();
@@ -36,7 +39,8 @@ signals:
     void taskFinished(int code, QString message, QString archive);
 
 private:
-    void start(bool backup, QString first, QString second, OptionsPtr options);
+    enum class Operation { Backup, Restore, Verify };
+    void start(Operation operation, QString first, QString second, OptionsPtr options);
     static void onProgress(const bm_progress* info, void* context);
     bm_cancel_t token{};
     QThread* worker{};

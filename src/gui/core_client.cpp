@@ -79,14 +79,20 @@ void CoreClient::onProgress(const bm_progress* info, void* context) {
 }
 
 void CoreClient::runBackup(QString sourceRoot, QString archivePath, OptionsPtr options) {
-    start(true, sourceRoot, archivePath, options);
+    start(Operation::Backup, sourceRoot, archivePath, options);
 }
 
 void CoreClient::runRestore(QString archivePath, QString destDir, OptionsPtr options) {
-    start(false, archivePath, destDir, options);
+    start(Operation::Restore, archivePath, destDir, options);
 }
 
-void CoreClient::start(bool backup, QString first, QString second, OptionsPtr settings) {
+#ifndef BM_DISABLE_VERIFY
+void CoreClient::runVerify(QString archivePath, OptionsPtr options) {
+    start(Operation::Verify, archivePath, {}, options);
+}
+#endif
+
+void CoreClient::start(Operation operation, QString first, QString second, OptionsPtr settings) {
     if (busy()) return;
     token = bm_cancel_create();
     if (!token) {
@@ -98,10 +104,23 @@ void CoreClient::start(bool backup, QString first, QString second, OptionsPtr se
         QString message, archive;
     };
     auto result = std::make_shared<Result>();
-    worker = QThread::create([this, backup, a = first.toUtf8(), b = second.toUtf8(), settings, result] {
+    worker = QThread::create([this, operation, a = first.toUtf8(), b = second.toUtf8(), settings, result] {
         bm_error error{};
         try {
-            if (backup) {
+#ifndef BM_DISABLE_VERIFY
+            if (operation == Operation::Verify) {
+                bm_verify_options options{sizeof(options), a.constData(), settings->password.constData()};
+                bm_verify_result report{sizeof(report)};
+                result->code = bm_verify_execute(&options, &report, onProgress, this, token, &error);
+                if (!result->code) {
+                    const QStringList names{"无", "RLE", "Huffman", "LZ77"};
+                    result->message = QString("验证成功，归档有效，共 %1 项。压缩算法 %2，%3。")
+                        .arg(report.entry_count).arg(names.value(report.compression))
+                        .arg(report.encrypted ? "已加密" : "未加密");
+                }
+            } else
+#endif
+            if (operation == Operation::Backup) {
                 bm_backup_options options{sizeof(options), a.constData(), b.constData(), settings->policy};
                 std::vector<bm_filter> filters;
                 for (auto& pair : settings->filters) filters.push_back({pair.first.constData(), pair.second.constData()});

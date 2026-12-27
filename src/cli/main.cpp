@@ -62,6 +62,9 @@ public:
         if (argc == 2 && (command == L"help" || command == L"--help")) {
             std::cout << "用法：backup-master help | version\n"
                       << "backup-master backup --source <目录> --archive <文件> [--overwrite unique|replace|fail]\n"
+#ifndef BM_DISABLE_VERIFY
+                      << "backup-master verify --archive <文件> [--password-stdin]\n"
+#endif
                       << "backup-master restore --archive <文件> --dest <新目录或空目录>\n"
                       << "备份可选 --compress none|rle|huffman|lz77，以及可重复的筛选参数\n"
                       << "--include-path --exclude-path --name --type file|dir|symlink|hardlink|pipe|device|socket\n"
@@ -80,7 +83,11 @@ public:
             return 0;
         }
         bool backup = command == L"backup";
-        if (!backup && command != L"restore") return usage();
+        bool verify = false;
+#ifndef BM_DISABLE_VERIFY
+        verify = command == L"verify";
+#endif
+        if (!backup && !verify && command != L"restore") return usage();
         std::map<std::wstring, std::string> args;
         std::vector<std::pair<std::string, std::string>> fields;
         bool encrypted = false;
@@ -94,12 +101,12 @@ public:
             auto value = std::filesystem::path(argv[i]).u8string();
             if (value.empty() || value.rfind("--", 0) == 0) return usage();
             if (key == L"--archive" || (backup ? key == L"--source" || key == L"--overwrite" ||
-                key == L"--compress" : key == L"--dest" || key == L"--metadata")) {
+                key == L"--compress" : !verify && (key == L"--dest" || key == L"--metadata"))) {
                 if (!args.emplace(key, value).second) return usage();
             } else if (backup) fields.emplace_back(std::filesystem::path(key.substr(2)).u8string(), value);
             else return usage();
         }
-        if (!args.count(L"--archive") || !args.count(backup ? L"--source" : L"--dest")) return usage();
+        if (!args.count(L"--archive") || (!verify && !args.count(backup ? L"--source" : L"--dest"))) return usage();
         Password password;
         if (encrypted) {
             try { password.readPasswordStdin(); }
@@ -116,6 +123,18 @@ public:
             return 1;
         }
         int code;
+#ifndef BM_DISABLE_VERIFY
+        if (verify) {
+            bm_verify_options options{sizeof(options), archive, password.get()};
+            bm_verify_result result{sizeof(result)};
+            code = bm_verify_execute(&options, &result, progress, nullptr, active, &error);
+            if (!code) {
+                const char* algorithms[] = {"无", "RLE", "Huffman", "LZ77"};
+                std::cout << "验证成功，归档有效，共 " << result.entry_count << " 项，压缩算法 "
+                          << algorithms[result.compression] << (result.encrypted ? "，已加密" : "，未加密") << '\n';
+            }
+        } else
+#endif
         if (backup) {
             int policy = BM_OVERWRITE_UNIQUE;
             if (args.count(L"--overwrite")) {
