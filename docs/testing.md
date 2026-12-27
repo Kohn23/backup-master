@@ -54,3 +54,32 @@
 | VF-01、02，API-01 | TC09、10，VerifyApiReportBoundsAndCancellation |
 | UI-01～04 | TC11～14，CliRoundTripAndExitCodes、GuiRoundTripProgressAndCancel |
 | AU-01、02、03 | TC15～17，AutomaticApiLifecycle、RetentionIdentitiesAndCount、WatcherSurvivesStartupThread、RealtimeMergesWaitsAndStops |
+
+### 2.5 实际输出
+
+下列记录取自同一版本的 Debug、Release 两次执行。每个编号对应上表同号用例，断言同时检查返回值和相关数据。
+
+| 编号 | 实际输出 | 判定 |
+|---|---|---|
+| TC01 | 2 个文件、1 个目录，140003 字节逐文件一致 | 通过 |
+| TC02 | 嵌套请求返回 BM_ERR_BUSY，外层成功 | 通过 |
+| TC03 | 第二次返回 BM_ERR_CONFLICT | 通过 |
+| TC04 | b 的 140000 字节一致，a 不存在 | 通过 |
+| TC05 | 返回 BM_ERR_PASSWORD，目标不存在 | 通过 |
+| TC06 | 返回 BM_ERR_INTEGRITY，目标不存在 | 通过 |
+| TC07 | 返回 BM_ERR_CANCELLED，原内容和目录项未变 | 通过 |
+| TC08 | 截断包被拒，原包验证通过，还原的两个文件一致 | 通过 |
+| TC09 | 完整性错误，出错条目为“内容”，原因非空 | 通过 |
+| TC10 | 返回取消，有效标志为 0，哨兵值仍为 123 | 通过 |
+| TC11 | 退出码 2，标准错误非空 | 通过 |
+| TC12 | 退出码均为 0，进度达 100%，目录与数据一致 | 通过 |
+| TC13 | 首次提示密码错误，第二次显示验证成功及 LZ77，密码框为空 | 通过 |
+| TC14 | 拒绝退出后窗口仍在，确认后关闭，归档数保持为 1 | 通过 |
+| TC15 | 旧版本返回冲突，新版本删除成功 | 通过 |
+| TC16 | 等待期 0 次回调，写入后收到变化通知 | 通过 |
+| TC17 | 忙时目录为空，释放后 1 份，停止后回调数不变 | 通过 |
+| TC18 | 残留列表只有 a 且原因非空，目录内仅剩 a | 通过 |
+
+## 3. 代码测试
+
+使用 GoogleTest 对 RLE 分段边界、二进制往返和非法控制字进行白盒检查。RleCodec 的两个用例在两种配置下均通过。ArchiveIO 的独立 v1 样本解析为条目 x，读出 3 字节 abc 并通过末尾校验。该样本验证旧格式读取，覆盖范围限于构造的样本。
