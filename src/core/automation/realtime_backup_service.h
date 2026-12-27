@@ -16,7 +16,7 @@ public:
     void stopAll();
 
 private:
-    struct Session {
+    struct RealtimeSession {
         std::mutex mutex;
         std::condition_variable changed;
         std::atomic<bool> stopping{};
@@ -30,14 +30,14 @@ private:
         std::thread worker;
     };
 
-    void onChange(Session& session, DWORD error);
-    void workerLoop(Session& session);
+    void onChange(RealtimeSession& session, DWORD error);
+    void workerLoop(RealtimeSession& session);
     void record(ExecutionRecord record) noexcept;
     BackupService& backups;
     TaskCoordinator& coordinator;
     ExecutionLog& records;
     std::mutex mutex;
-    std::map<uint64_t, std::unique_ptr<Session>> sessions;
+    std::map<uint64_t, std::unique_ptr<RealtimeSession>> sessions;
     uint64_t nextId{};
 };
 

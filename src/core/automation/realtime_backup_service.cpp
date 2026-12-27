@@ -23,7 +23,7 @@ uint64_t RealtimeBackupService::start(ScheduleConfig config, std::string_view pa
         throw Error(ErrorCode::INVALID_ARG, "静默时间或实时密码无效");
     }
     config.taskId.clear();
-    auto session = std::make_unique<Session>();
+    auto session = std::make_unique<RealtimeSession>();
     session->config = std::move(config);
     session->progress = std::move(progress);
     if (session->config.encrypted) session->secret = std::make_unique<SessionSecret>(password);
@@ -44,7 +44,7 @@ uint64_t RealtimeBackupService::start(ScheduleConfig config, std::string_view pa
 }
 
 void RealtimeBackupService::stop(uint64_t id) {
-    std::unique_ptr<Session> session;
+    std::unique_ptr<RealtimeSession> session;
     {
         std::lock_guard<std::mutex> lock(mutex);
         auto it = sessions.find(id);
@@ -70,7 +70,7 @@ void RealtimeBackupService::record(ExecutionRecord result) noexcept {
     try { records.append(std::move(result)); } catch (...) {}
 }
 
-void RealtimeBackupService::onChange(Session& s, DWORD error) {
+void RealtimeBackupService::onChange(RealtimeSession& s, DWORD error) {
     if (error) record({0, {}, ErrorCode::IO, "目录监测异常，重新检查变化"});
     std::lock_guard<std::mutex> lock(s.mutex);
     if (s.stopping) return;
@@ -79,7 +79,7 @@ void RealtimeBackupService::onChange(Session& s, DWORD error) {
     s.changed.notify_one();
 }
 
-void RealtimeBackupService::workerLoop(Session& s) {
+void RealtimeBackupService::workerLoop(RealtimeSession& s) {
     std::unique_lock<std::mutex> lock(s.mutex);
     while (!s.stopping) {
         s.changed.wait(lock, [&] { return s.stopping || s.pendingChange; });
