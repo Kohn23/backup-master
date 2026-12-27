@@ -349,7 +349,7 @@ ARC-01 定义扫描所需的统一条目类型，可在 BASE-01 完成后提前�
 | QA-02 | 非法输入、边界、故障与健壮性测试 | QA-00、INT-03 | 已验证 |
 | QA-03 | 内存与性能分析，记录环境、工具和实测结果 | INT-03 | 已验证 |
 | QA-04 | 核对需求覆盖、设计正文、UML 与最终代码 | INT-03 | 已验证 |
-| QA-05 | Release 部署、依赖检查与离线运行验证 | ENG-05、INT-03 | 待办 |
+| QA-05 | Release 部署、依赖检查与离线运行验证 | ENG-05、INT-03 | 已验证 |
 | QA-06 | 整理测试报告与交付物，核验 Word、PDF 内容一致 | QA-01、QA-02、QA-03、QA-04、QA-05 | 待办 |
 
 测试报告至少覆盖两种测试类型和 15 个有执行记录的用例，逐项核对课程要求的字段。保留 GoogleTest 白盒测试源码。内存与性能分析工具按课程要求核实 Windows 环境可用性，工具受限时记录阻塞并确认替代方案。
@@ -361,3 +361,5 @@ ARC-01 定义扫描所需的统一条目类型，可在 BASE-01 完成后提前�
 **QA-03**　MinGW g++ -std=c++17 -O2 -pg -Isrc tests/profile_rle.cpp src/core/codec/compress/rle_codec.cpp，运行后 gprof -b 读取 gmon.out。512 轮比较一致，BFD 调试信息警告见报告。按用户确认用 Windows 峰值工作集补充，不能证明无泄漏。
 
 **QA-04**　核对 27 个 FR 与测试映射、图 3 系列 69 个类型名及图 4 核心流程，修正 RealtimeSession 内部类型名。设计正文 bm_ 标识均见公开头，dumpbin 对照 18 个导出。重跑 scripts/check.ps1，双配置各 82/82，无跳过。核对范围不含像素级界面一致性。
+
+**QA-05**　运行 scripts/test-package.ps1 同内容脚本两次，最后一次基于 QA-04 构建。dumpbin 核对 Qt、OpenSSL 和 VC++ 运行库，限制 PATH 后 GUI 启动及 32 MiB 数据备份、验证、还原、SHA-256 比对通过。未在全新机器验证。
