@@ -67,6 +67,7 @@ enable_testing()
 add_executable(backup_core_tests
     ${core_sources}
     tests/api_test.cpp
+    tests/schedule_lock_test.cpp
     tests/realtime_test.cpp
     tests/watcher_test.cpp
     tests/retention_test.cpp
@@ -102,7 +103,9 @@ target_include_directories(backup_core_tests PRIVATE src)
 add_dependencies(backup_core_tests backup_master backup_master_gui)
 target_link_libraries(backup_core_tests PRIVATE backup_core GTest::gtest_main OpenSSL::Crypto Qt6::Widgets)
 include(GoogleTest)
-gtest_discover_tests(backup_core_tests DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 30)
+gtest_discover_tests(backup_core_tests DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 30
+    TEST_LIST backup_test_cases)
+set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES "${CMAKE_CURRENT_SOURCE_DIR}/tests/scheduler_lock.cmake")
 add_test(NAME cli_help COMMAND backup_master --help)
 set_tests_properties(cli_help PROPERTIES PASS_REGULAR_EXPRESSION "backup-master")
 add_test(NAME cli_missing_args COMMAND backup_master backup)
