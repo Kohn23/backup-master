@@ -143,9 +143,7 @@ TEST_F(FileFixture, GuiRoundTripProgressAndCancel) {
     ASSERT_TRUE(wait());
     EXPECT_EQ(button("watchToggle")->text(), "开启监测");
     EXPECT_EQ(fs.enumerate(root + "/out").size(), 1u);
-    // 退出测试单独监测目录，避免手动备份访问同一源时的文件系统通知。
-    fs.createDirectory(root + "/exit-watch");
-    field("watchRoot")->setText(base + "/exit-watch");
+    // 与手动备份共用源目录，启动线程退出不得触发额外备份。
     button("watchToggle")->click();
     ASSERT_TRUE(wait());
     ASSERT_EQ(button("watchToggle")->text(), "停止监测");
@@ -177,7 +175,7 @@ TEST_F(FileFixture, GuiRoundTripProgressAndCancel) {
     }
     EXPECT_FALSE(window.isVisible());
     EXPECT_EQ(fs.enumerate(root + "/out").size(), 1u) << "before subsequent writes";
-    put(root + "/exit-watch/later", "after close");
+    put(src + "/later", "after close");
     Sleep(650);
     EXPECT_EQ(fs.enumerate(root + "/out").size(), 1u);
 }

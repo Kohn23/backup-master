@@ -10,12 +10,18 @@ namespace fs = std::filesystem;
 
 class TemporaryArchive {
 public:
-    TemporaryArchive(const FileSystemAdapter& adapter, const fs::path& parent)
+    TemporaryArchive(const FileSystemAdapter& adapter, const fs::path& output)
         : disk(adapter) {
         static std::atomic<uint64_t> sequence{};
+        auto name = output.filename().wstring();
+        // 为进程号和序号预留空间，避免截断 UTF-16 代理对。
+        if (name.size() > 216) {
+            name.resize(216);
+            if (name.back() >= 0xd800 && name.back() <= 0xdbff) name.pop_back();
+        }
+        auto prefix = L"." + name + L".tmp-" + std::to_wstring(GetCurrentProcessId()) + L"-";
         for (;;) {
-            path = (parent / (".bkm-" + std::to_string(GetCurrentProcessId()) + "-" +
-                    std::to_string(GetTickCount64()) + "-" + std::to_string(sequence++) + ".tmp")).u8string();
+            path = (output.parent_path() / (prefix + std::to_wstring(sequence++))).u8string();
             try {
                 file = disk.createWrite(path);
                 try {
@@ -89,7 +95,7 @@ BackupResult BackupService::backup(const BackupOptions& input, ProgressReporter&
         }
     }
 
-    TemporaryArchive temp(disk, parent);
+    TemporaryArchive temp(disk, output);
     auto writer = archives.createWriter(std::move(temp.file), options.archive, temp.path);
     auto bytes = detail::writeEntries(entries, *writer, progress, cancel);
     writer->finish(cancel);

@@ -4,6 +4,24 @@
 #include <mutex>
 
 namespace bm::test {
+TEST_F(FileFixture, WatcherSurvivesStartupThread) {
+    std::atomic<unsigned> calls{};
+    WindowsDirectoryWatcher watcher;
+    std::thread starter([&] {
+        watcher.start(root, [&](DWORD error) {
+            EXPECT_EQ(error, 0u);
+            ++calls;
+        });
+    });
+    starter.join();
+    Sleep(650);
+    EXPECT_EQ(calls.load(), 0u);
+    put(root + "/change", "x");
+    for (int i = 0; !calls && i < 100; ++i) Sleep(20);
+    watcher.stop();
+    EXPECT_GT(calls.load(), 0u);
+}
+
 TEST_F(FileFixture, WatcherChangeAndStop) {
     std::mutex mutex;
     std::condition_variable changed;

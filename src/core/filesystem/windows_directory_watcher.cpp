@@ -1,5 +1,6 @@
 #include "windows_directory_watcher.h"
 #include "core/common/error.h"
+#include <future>
 
 namespace bm {
 
@@ -28,12 +29,22 @@ void WindowsDirectoryWatcher::start(const std::string& path, std::function<void(
     stopping.reset(CreateEventW(nullptr, TRUE, FALSE, nullptr));
     if (!event || !stopping) fileError(path, "创建监测事件", GetLastError());
     notify = std::move(callback);
-    issue();
-    try { thread = std::thread(&WindowsDirectoryWatcher::watchLoop, this); }
+    // GUI 的启动线程会立即退出。首个重叠请求也必须由长驻监测线程提交。
+    std::promise<void> started;
+    auto ready = started.get_future();
+    thread = std::thread([this, signal = std::move(started)]() mutable {
+        try {
+            issue();
+        } catch (...) {
+            signal.set_exception(std::current_exception());
+            return;
+        }
+        signal.set_value();
+        watchLoop();
+    });
+    try { ready.get(); }
     catch (...) {
-        CancelIoEx(directory.get(), &operation);
-        DWORD n{};
-        GetOverlappedResult(directory.get(), &operation, &n, TRUE);
+        stop();
         throw;
     }
 }

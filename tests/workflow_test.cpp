@@ -120,4 +120,39 @@ TEST_F(Workflow, ExtendedOptionsAndPassword) {
     EXPECT_FALSE(fs.exists(dest + "/a"));
 }
 
+TEST_F(Workflow, InterruptedReplacementAndRecovery) {
+    put(archive, "prior archive");
+    auto before = fs.enumerate(root);
+    backup.overwrite = BM_OVERWRITE_REPLACE;
+    backup.compression = BM_LZ77;
+    backup.password = "临时密码";
+    auto interrupt = [](const bm_progress* info, void* data) {
+        if (info->phase == 2) bm_cancel_request(static_cast<bm_cancel_t>(data));
+    };
+    ASSERT_EQ(bm_backup_execute(&backup, &saved, interrupt, token, token, &error), BM_ERR_CANCELLED);
+    EXPECT_EQ(get(archive), "prior archive");
+    EXPECT_EQ(fs.enumerate(root), before);
+    ASSERT_EQ(bm_backup_execute(&backup, &saved, nullptr, nullptr, nullptr, &error), BM_OK);
+    auto bytes = get(archive);
+    put(archive, bytes.substr(0, bytes.size() - 1));
+    restore.password = backup.password;
+    EXPECT_NE(bm_restore_execute(&restore, &restored, nullptr, nullptr, nullptr, &error), BM_OK);
+    EXPECT_FALSE(fs.exists(dest));
+    put(archive, bytes);
+#ifndef BM_DISABLE_VERIFY
+    bm_verify_options options{sizeof(options), archive.c_str(), "错误"};
+    bm_verify_result report{sizeof(report)};
+    EXPECT_EQ(bm_verify_execute(&options, &report, nullptr, nullptr, nullptr, &error), BM_ERR_PASSWORD);
+    options.password = backup.password;
+    ASSERT_EQ(bm_verify_execute(&options, &report, nullptr, nullptr, nullptr, &error), BM_OK);
+    EXPECT_EQ(report.entry_count, saved.entry_count);
+    EXPECT_EQ(report.compression, BM_LZ77);
+    EXPECT_TRUE(report.encrypted);
+    EXPECT_EQ(get(archive), bytes);
+#endif
+    ASSERT_EQ(bm_restore_execute(&restore, &restored, nullptr, nullptr, nullptr, &error), BM_OK);
+    EXPECT_EQ(fs.enumerate(src), fs.enumerate(dest));
+    for (auto file : {"/a", "/b"}) EXPECT_EQ(get(src + file), get(dest + file));
+}
+
 } // namespace bm::test
