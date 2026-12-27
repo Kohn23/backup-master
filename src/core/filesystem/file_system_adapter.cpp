@@ -265,6 +265,19 @@ FileId FileSystemAdapter::identity(HANDLE handle, const Path& path) const {
     return {raw.dwVolumeSerialNumber, (uint64_t(raw.nFileIndexHigh) << 32) | raw.nFileIndexLow};
 }
 
+void FileSystemAdapter::removeArchive(const Path& path, FileId expected) const {
+    auto handle = openFile(path, DELETE | FILE_READ_ATTRIBUTES, FILE_SHARE_READ, OPEN_EXISTING);
+    auto info = describe(handle.get(), path);
+    if (identity(handle.get(), path) != expected || info.nNumberOfLinks != 1 ||
+        (info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY))) {
+        throw Error(ErrorCode::CONFLICT, "归档身份或类型已变化", path);
+    }
+    FILE_DISPOSITION_INFO disposition{TRUE};
+    if (!SetFileInformationByHandle(handle.get(), FileDispositionInfo, &disposition, sizeof(disposition))) {
+        fileError(path, "淘汰归档", GetLastError());
+    }
+}
+
 void FileSystemAdapter::removeCreated(const Path& path, FileId expected) const {
     // 检查与删除使用同一句柄。即使原路径已被其他程序占用也不能删除替代文件。
     auto handle = openFile(path, DELETE | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE,

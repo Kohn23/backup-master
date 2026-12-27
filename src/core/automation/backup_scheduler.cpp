@@ -1,4 +1,5 @@
 #include "backup_scheduler.h"
+#include "retention_manager.h"
 #include "user_lock.h"
 #include <algorithm>
 
@@ -187,6 +188,17 @@ void BackupScheduler::triggerTask(const ScheduleConfig& config, std::shared_ptr<
     ProgressReporter progress;
     auto result = runAutomatic(config, secret ? secret->get() : std::string_view{}, backups, progress);
     records.append(result);
+    if (result.code != ErrorCode::OK || (!config.retention.maxCount && !config.retention.maxAgeDays)) return;
+    auto snapshot = store.load();
+    auto it = findTask(snapshot.configs, config.taskId);
+    if (it == snapshot.configs.end() || serializeConfig(*it) != serializeConfig(config)) {
+        log({0, config.taskId, ErrorCode::CONFLICT, "任务已变更，跳过淘汰"});
+        return;
+    }
+    auto report = RetentionManager(records).prune(config.archiveDir, config.taskId, config.retention, result);
+    for (auto& path : report.deleted) log({0, config.taskId, ErrorCode::OK, "已淘汰 " + path});
+    for (auto& path : report.skipped) log({0, config.taskId, ErrorCode::CONFLICT, "身份不符，保留 " + path});
+    for (auto& reason : report.failures) log({0, config.taskId, ErrorCode::IO, reason});
 }
 
 } // namespace bm
