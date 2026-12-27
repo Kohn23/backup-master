@@ -15,6 +15,10 @@ find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
 find_package(GTest 1.14 CONFIG REQUIRED)
 
 set(core_sources
+    src/core/archive/bkm_writer.cpp
+    src/core/archive/bkm_reader.cpp
+    src/core/archive/bkm_format.cpp
+    src/core/common/path_validator.cpp
     src/core/operations/backup/directory_scanner.cpp
     src/core/codec/crypto/checksum.cpp
     src/core/archive/stream/file_stream.cpp
@@ -41,6 +45,8 @@ enable_testing()
 add_executable(backup_core_tests
     ${core_sources}
     tests/api_test.cpp
+    tests/archive_io_test.cpp
+    tests/bkm_format_test.cpp
     tests/archive_types_test.cpp
     tests/byte_stream_test.cpp
     tests/c_header.c
