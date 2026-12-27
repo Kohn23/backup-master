@@ -1,6 +1,6 @@
 # BackupMaster 开发计划
 
-当前处于开发准备阶段。首项工程任务为 ENG-00，测试设计 QA-00 可独立开展。执行代码任务前须有用户明确授权。
+当前处于开发准备阶段。环境预检工具已就绪，下一项工程任务为 ENG-01，测试设计 QA-00 可独立开展。执行代码任务前须有用户明确授权。
 
 ## 使用方式
 
@@ -32,7 +32,7 @@
 
 | 编号 | 任务与范围 | 前置 | 状态 |
 | --- | --- | --- | --- |
-| ENG-00 | Windows 开发环境预检 | — | 待办 |
+| ENG-00 | Windows 开发环境预检 | — | 已验证 |
 | ENG-01 | 根目录 CMake 工程与源码目录 | ENG-00 | 待办 |
 | ENG-02 | vcpkg 清单与 Qt、OpenSSL、GoogleTest 发现 | ENG-01 | 待办 |
 | ENG-03 | DLL、CLI、GUI 和测试目标的最小框架 | ENG-02 | 待办 |
@@ -55,6 +55,8 @@ cmake --preset windows-msvc-debug
 cmake --build --preset windows-msvc-debug
 ctest --preset windows-msvc-debug --output-on-failure --no-tests=error
 ```
+
+- **ENG-00**　运行 scripts/preflight.ps1，v142 环境通过，FS-02 权限警告 1314。指定未安装的 v143 返回 1，清空两个依赖路径时同时报告 Qt 和 vcpkg 缺失并返回 1。
 
 ## M1 核心基础模块
 
