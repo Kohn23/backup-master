@@ -13,7 +13,55 @@ CoreClient::~CoreClient() {
         worker->wait();
         delete worker;
     }
+    if (realtimeId) bm_realtime_stop(realtimeId, nullptr);
+    if (schedulerRunning) bm_scheduler_stop(nullptr);
     bm_cancel_destroy(token);
+}
+
+void CoreClient::onRealtimeProgress(const bm_progress* info, void* context) {
+    try {
+        auto client = static_cast<CoreClient*>(context);
+        emit client->realtimeProgress(QString("实时备份  %1 / %2 字节  %3")
+            .arg(info->processed_bytes).arg(info->total_bytes).arg(QString::fromUtf8(info->current_path)));
+    } catch (...) {}
+}
+
+void CoreClient::runManagement(std::function<int(bm_error&)> work,
+                               std::function<void(int, QString)> done) {
+    if (busy()) return;
+    auto result = std::make_shared<bm_error>();
+    worker = QThread::create([work = std::move(work), result] {
+        try {
+            int code = work(*result);
+            result->code = code;
+        } catch (...) {
+            result->code = BM_ERR_INTERNAL;
+        }
+    });
+    connect(worker, &QThread::finished, this, [this, result, done = std::move(done)] {
+        worker->wait();
+        delete worker;
+        worker = nullptr;
+        done(result->code, QString::fromUtf8(result->message));
+        emit managementBusy(false);
+    }, Qt::QueuedConnection);
+    emit managementBusy(true);
+    worker->start();
+}
+
+void CoreClient::shutdown() {
+    auto session = realtimeId;
+    auto scheduler = schedulerRunning;
+    runManagement([session, scheduler](bm_error& error) {
+        int code = session ? bm_realtime_stop(session, &error) : BM_OK;
+        if (scheduler && !code) code = bm_scheduler_stop(&error);
+        return code;
+    }, [this](int code, const QString& message) {
+        if (!code) {
+            realtimeId = 0;
+            schedulerRunning = false;
+        } else emit taskFinished(code, message, {});
+    });
 }
 
 void CoreClient::cancelCurrent() {

@@ -2,6 +2,7 @@
 
 #include <backup/core.h>
 #include <QThread>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -21,9 +22,16 @@ public:
     void runBackup(QString sourceRoot, QString archivePath, OptionsPtr options);
     void runRestore(QString archivePath, QString destDir, OptionsPtr options);
     void cancelCurrent();
+    void runManagement(std::function<int(bm_error&)> work, std::function<void(int, QString)> done);
+    void shutdown();
+    static void onRealtimeProgress(const bm_progress* info, void* context);
+    uint64_t realtimeId{};
+    bool schedulerRunning{};
     bool busy() const { return worker != nullptr; }
 
 signals:
+    void managementBusy(bool active);
+    void realtimeProgress(QString text);
     void progress(int phase, int percent, QString path);
     void taskFinished(int code, QString message, QString archive);
 

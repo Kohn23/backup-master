@@ -1,6 +1,7 @@
 #include "file_fixture.h"
 #include "gui/main_window.h"
 #include <QApplication>
+#include <QProcess>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QLineEdit>
@@ -13,6 +14,19 @@
 namespace bm::test {
 
 TEST_F(FileFixture, GuiRoundTripProgressAndCancel) {
+    if (!qEnvironmentVariableIsSet("BM_GUI_TEST_CHILD")) {
+        wchar_t exe[32768]{};
+        ASSERT_TRUE(GetModuleFileNameW(nullptr, exe, DWORD(std::size(exe))));
+        QProcess child;
+        auto env = QProcessEnvironment::systemEnvironment();
+        env.insert("BM_GUI_TEST_CHILD", "1");
+        env.insert("LOCALAPPDATA", QString::fromStdString(root));
+        child.setProcessEnvironment(env);
+        child.start(QString::fromWCharArray(exe), {"--gtest_filter=FileFixture.GuiRoundTripProgressAndCancel"});
+        ASSERT_TRUE(child.waitForFinished(24000));
+        ASSERT_EQ(child.exitCode(), 0) << child.readAllStandardOutput().constData();
+        return;
+    }
     int argc = 1;
     char name[] = "gui-test";
     char* argv[]{name, nullptr};
@@ -80,6 +94,34 @@ TEST_F(FileFixture, GuiRoundTripProgressAndCancel) {
     ASSERT_TRUE(wait());
     EXPECT_TRUE(field("decrypt")->text().isEmpty());
     EXPECT_EQ(get(root + "/encrypted/data"), get(src + "/data"));
+    fs.createDirectory(root + "/out");
+    nav->setCurrentRow(2);
+    field("scheduleName")->setText("自动任务");
+    field("scheduleRoot")->setText(base + "/源");
+    field("scheduleDir")->setText(base + "/out");
+    button("scheduleSave")->click();
+    ASSERT_TRUE(wait());
+    bm_schedule_list_result* list{};
+    ASSERT_EQ(bm_schedule_list(&list, nullptr), BM_OK);
+    EXPECT_EQ(list->count, 1u);
+    bm_free(list);
+    nav->setCurrentRow(3);
+    field("watchRoot")->setText(base + "/源");
+    field("watchDir")->setText(base + "/out");
+    button("watchToggle")->click();
+    ASSERT_TRUE(wait());
+    ASSERT_EQ(button("watchToggle")->text(), "停止监测");
+    put(src + "/a", "update");
+    QElapsedTimer timer;
+    timer.start();
+    while (fs.enumerate(root + "/out").empty() && timer.elapsed() < 5000) {
+        app.processEvents();
+        Sleep(50);
+    }
+    button("watchToggle")->click();
+    ASSERT_TRUE(wait());
+    EXPECT_EQ(button("watchToggle")->text(), "开启监测");
+    EXPECT_EQ(fs.enumerate(root + "/out").size(), 1u);
 }
 
 } // namespace bm::test

@@ -3,6 +3,12 @@
 #include <QCheckBox>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QScrollArea>
+#include <QSpinBox>
+#include <QTimer>
+#include <QDateTimeEdit>
+#include <QSignalBlocker>
+#include <QDateTime>
 #include <QComboBox>
 #include <QFileDialog>
 #include <QFormLayout>
@@ -125,6 +131,19 @@ public:
         form->addRow(buttons);
     }
 
+    void load(const std::vector<std::pair<QByteArray, QByteArray>>& values) {
+        for (auto edit : findChildren<QLineEdit*>()) edit->clear();
+        for (auto box : findChildren<QCheckBox*>()) box->setChecked(false);
+        for (auto& field : values) {
+            if (field.first == "type") {
+                if (auto box = findChild<QCheckBox*>(QString::fromUtf8(field.second))) box->setChecked(true);
+            } else if (auto edit = findChild<QLineEdit*>(QString::fromUtf8(field.first))) {
+                if (!edit->text().isEmpty()) edit->insert(";");
+                edit->insert(QString::fromUtf8(field.second));
+            }
+        }
+    }
+
     void collect(TaskOptions& settings) const {
         for (auto edit : findChildren<QLineEdit*>()) {
             for (auto item : edit->text().split(';', Qt::SkipEmptyParts)) {
@@ -233,6 +252,302 @@ public:
     QLineEdit* archive;
 };
 
+
+struct AutomationInput {
+    QByteArray id, name, source, directory, prefix;
+    TaskOptions options;
+    bm_schedule_config config{};
+    std::vector<bm_filter> fields;
+
+    void bind() {
+        config.struct_size = sizeof(config);
+        config.task_id = id.constData();
+        config.name = name.constData();
+        config.source_root = source.constData();
+        config.archive_dir = directory.constData();
+        config.prefix = prefix.constData();
+        for (auto& f : options.filters) fields.push_back({f.first.constData(), f.second.constData()});
+        config.filters = fields.data();
+        config.filter_count = uint32_t(fields.size());
+    }
+};
+
+class AutomationPage : public QWidget {
+public:
+    AutomationPage(CoreClient& owner, bool watch) : client(owner), realtime(watch) {
+        auto layout = new QVBoxLayout(this);
+        layout->setContentsMargins(0, 0, 0, 0);
+        auto heading = new QLabel(watch ? "实时备份" : "定时备份");
+        heading->setObjectName("heading");
+        layout->addWidget(heading);
+        auto scroll = new QScrollArea;
+        scroll->setWidgetResizable(true);
+        scroll->setFrameShape(QFrame::NoFrame);
+        auto body = new QWidget;
+        auto form = new QFormLayout(body);
+        form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+        scroll->setWidget(body);
+        layout->addWidget(scroll, 1);
+        if (!watch) {
+            auto row = new QHBoxLayout;
+            tasks = new QComboBox;
+            tasks->setMinimumContentsLength(12);
+            tasks->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+            row->addWidget(tasks, 1);
+            auto refresh = new QPushButton("刷新");
+            row->addWidget(refresh);
+            form->addRow("定时任务", row);
+            connect(refresh, &QPushButton::clicked, this, [this] { reload(); });
+            connect(tasks, &QComboBox::currentIndexChanged, this, [this](int i) { if (i >= 0) select(i); });
+            name = new QLineEdit;
+            name->setObjectName("scheduleName");
+            enabled = new QCheckBox("启用");
+            auto fields = new QHBoxLayout;
+            fields->addWidget(name);
+            fields->addWidget(enabled);
+            form->addRow("任务名称", fields);
+        }
+        source = pathField(form, watch ? "监视目录" : "源目录", "选择文件夹",
+                           watch ? "watchRoot" : "scheduleRoot", Selection::DIRECTORY);
+        directory = pathField(form, "归档目录", "选择源目录外的文件夹",
+                              watch ? "watchDir" : "scheduleDir", Selection::DIRECTORY);
+        prefix = new QLineEdit("backup");
+        form->addRow("归档前缀", prefix);
+        if (!watch) {
+            auto limits = new QHBoxLayout;
+            auto number = [&](const char* unit, int low) {
+                auto spin = new QSpinBox;
+                spin->setRange(low, INT_MAX);
+                spin->setSuffix(unit);
+                limits->addWidget(spin);
+                return spin;
+            };
+            interval = number(" 秒", 1);
+            count = number(" 份", 0);
+            days = number(" 天", 0);
+            form->addRow("周期与保留", limits);
+            form->addRow(new QLabel("保留份数或天数设为 0 可关闭该项。仅成功备份后清理。"));
+            first = new QDateTimeEdit;
+            first->setDisplayFormat("yyyy-MM-dd HH:mm:ss");
+            first->setCalendarPopup(true);
+            form->addRow("首次执行", first);
+        }
+        auto settings = new QHBoxLayout;
+        compression = new QComboBox;
+        compression->addItems({"无压缩", "RLE", "Huffman", "LZ77"});
+        overwrite = new QComboBox;
+        overwrite->addItems({"唯一命名", "覆盖", "冲突报错"});
+        settings->addWidget(compression);
+        settings->addWidget(overwrite);
+        filters = new FilterDialog(this);
+        auto choose = new QPushButton("筛选…");
+        settings->addWidget(choose);
+        connect(choose, &QPushButton::clicked, this, [this] {
+            TaskOptions old;
+            filters->collect(old);
+            if (filters->exec() != QDialog::Accepted) filters->load(old.filters);
+        });
+        form->addRow("处理选项", settings);
+        encrypted = new QCheckBox("加密");
+        password = passwordBox(watch ? "watchSecret" : "scheduleSecret", "仅本次会话有效，重启后需重新输入");
+        password->setEnabled(false);
+        connect(encrypted, &QCheckBox::toggled, this, [this](bool on) {
+            password->clear();
+            password->setEnabled(on);
+        });
+        form->addRow(encrypted, password);
+        auto actions = new QHBoxLayout;
+        if (!watch) {
+            auto save = new QPushButton("保存任务");
+            save->setObjectName("scheduleSave");
+            auto remove = new QPushButton("删除");
+            auto secret = new QPushButton("设置会话密码");
+            for (auto b : {save, remove, secret}) actions->addWidget(b);
+            connect(save, &QPushButton::clicked, this, [this] { execute(Action::SAVE); });
+            connect(remove, &QPushButton::clicked, this, [this] {
+                if (tasks->currentIndex() > 0 &&
+                    QMessageBox::question(this, "删除任务", "确认删除任务？已有归档将保留。") == QMessageBox::Yes)
+                    execute(Action::REMOVE);
+            });
+            connect(secret, &QPushButton::clicked, this, [this] { execute(Action::SECRET); });
+        }
+        toggle = new QPushButton;
+        toggle->setObjectName(watch ? "watchToggle" : "schedulerToggle");
+        toggle->setProperty("primary", true);
+        connect(toggle, &QPushButton::clicked, this, [this] { execute(running ? Action::STOP : Action::START); });
+        actions->addWidget(toggle);
+        layout->addLayout(actions);
+        message = new QLabel;
+        message->setTextFormat(Qt::PlainText);
+        message->setWordWrap(true);
+        layout->addWidget(message);
+        updateState();
+        if (!watch) reload();
+        auto timer = new QTimer(this);
+        connect(timer, &QTimer::timeout, this, [this] {
+            if (!isVisible() || client.busy()) return;
+            bm_execution_list* logs{};
+            if (!bm_execution_log_recent(10, &logs, nullptr)) {
+                QStringList lines;
+                for (uint64_t i = 0; i < logs->count; ++i) {
+                    const auto& r = logs->items[i];
+                    lines << QDateTime::fromSecsSinceEpoch(r.time).toString("MM-dd HH:mm:ss") +
+                        "  " + QString::fromUtf8(r.message) + "  " + QString::fromUtf8(r.archive);
+                }
+                bm_free(logs);
+                if (!lines.empty()) history(lines.join('\n'));
+            }
+        });
+        timer->start(1500);
+    }
+
+    std::function<void(QString)> history = [](QString) {};
+
+private:
+    enum class Action { SAVE, REMOVE, START, STOP, SECRET };
+
+    void updateState() {
+        toggle->setText(realtime ? (running ? "停止监测" : "开启监测") : (running ? "停止调度" : "启动调度"));
+        message->setText(running ? "运行中" : "未启动");
+    }
+
+    void reload(QString selected = {}) {
+        bm_schedule_list_result* result{};
+        bm_error error{};
+        if (bm_schedule_list(&result, &error)) {
+            message->setText(QString::fromUtf8(error.message));
+            return;
+        }
+        list.reset(result);
+        QSignalBlocker block(tasks);
+        tasks->clear();
+        tasks->addItem("＋ 新建任务");
+        int index = 0;
+        for (uint64_t i = 0; i < list->count; ++i) {
+            auto& c = list->items[i];
+            QString next = c.enabled ? QDateTime::fromSecsSinceEpoch(c.next_run).toString("MM-dd HH:mm:ss") : "停用";
+            tasks->addItem(QString::fromUtf8(c.name) + " · " + next + " " + QString::fromUtf8(c.last_status));
+            if (selected == QString::fromUtf8(c.task_id)) index = int(i + 1);
+        }
+        tasks->setCurrentIndex(index);
+        select(index);
+    }
+
+    void select(int i) {
+        bm_schedule_config blank{};
+        blank.enabled = 1;
+        blank.prefix = "backup";
+        blank.interval_seconds = 3600;
+        blank.first_run = QDateTime::currentSecsSinceEpoch() + 3600;
+        const auto& c = i ? list->items[i - 1] : blank;
+        name->setText(QString::fromUtf8(c.name));
+        source->setText(QString::fromUtf8(c.source_root));
+        directory->setText(QString::fromUtf8(c.archive_dir));
+        prefix->setText(QString::fromUtf8(c.prefix));
+        enabled->setChecked(c.enabled != 0);
+        encrypted->setChecked(c.encrypted != 0);
+        password->clear();
+        interval->setValue(int(c.interval_seconds));
+        first->setDateTime(QDateTime::fromSecsSinceEpoch(c.first_run));
+        count->setValue(int(c.max_count));
+        days->setValue(int(c.max_age_days));
+        compression->setCurrentIndex(c.compression);
+        overwrite->setCurrentIndex(c.overwrite);
+        TaskOptions opts;
+        for (uint32_t j = 0; j < c.filter_count; ++j) opts.filters.emplace_back(c.filters[j].key, c.filters[j].value);
+        filters->load(opts.filters);
+    }
+
+    void execute(Action action) {
+        if (client.busy()) return;
+        if ((action == Action::SAVE || (realtime && action == Action::START)) &&
+            overwrite->currentIndex() == BM_OVERWRITE_REPLACE &&
+            QMessageBox::question(this, "覆盖确认", "允许自动任务替换同名归档？") != QMessageBox::Yes) return;
+        auto input = std::make_shared<AutomationInput>();
+        input->source = source->text().toUtf8();
+        input->directory = directory->text().toUtf8();
+        input->prefix = prefix->text().toUtf8();
+        input->options.password = password->text().toUtf8();
+        password->clear();
+        filters->collect(input->options);
+        auto& c = input->config;
+        c.compression = compression->currentIndex();
+        c.overwrite = overwrite->currentIndex();
+        c.encrypted = encrypted->isChecked();
+        uint64_t revision{};
+        if (!realtime) {
+            if (!list) { reload(); return; }
+            revision = list->revision;
+            auto i = tasks->currentIndex();
+            if (i > 0) input->id = list->items[i - 1].task_id;
+            input->name = name->text().toUtf8();
+            c.enabled = enabled->isChecked();
+            c.interval_seconds = interval->value();
+            c.max_count = count->value();
+            c.max_age_days = days->value();
+            c.first_run = first->dateTime().toSecsSinceEpoch();
+        }
+        input->bind();
+        auto session = std::make_shared<uint64_t>(sessionId);
+        bool watch = realtime;
+        auto owner = &client;
+        client.runManagement([=](bm_error& error) mutable -> int {
+            auto& cfg = input->config;
+            const char* secret = input->options.password.constData();
+            if (action == Action::START) {
+                return watch ? bm_realtime_start(&cfg, secret, CoreClient::onRealtimeProgress, owner, session.get(), &error)
+                             : bm_scheduler_start(&error);
+            }
+            if (action == Action::STOP) return watch ? bm_realtime_stop(*session, &error) : bm_scheduler_stop(&error);
+            if (action == Action::REMOVE) return bm_schedule_remove(cfg.task_id, revision, &revision, &error);
+            if (action == Action::SECRET) return bm_schedule_set_secret(cfg.task_id, secret, &error);
+            if (!input->id.isEmpty()) return bm_schedule_update(&cfg, revision, &revision, &error);
+            char id[37]{};
+            int code = bm_schedule_create(&cfg, revision, id, &revision, &error);
+            if (!code) input->id = id;
+            return code;
+        }, [=](int code, QString text) {
+            input->options.clearPassword();
+            if (code) { message->setText(text); return; }
+            if (action == Action::START || action == Action::STOP) {
+                running = action == Action::START;
+                sessionId = running ? *session : 0;
+                if (realtime) client.realtimeId = sessionId;
+                else client.schedulerRunning = running;
+            }
+            updateState();
+            if (!realtime) reload(QString::fromUtf8(input->id));
+            if (action == Action::SAVE) message->setText(input->config.encrypted ?
+                "配置已保存。请启动调度，输入密码并点击设置会话密码。" : "配置已保存");
+            if (action == Action::REMOVE) message->setText("已删除任务，归档已保留");
+            if (action == Action::SECRET) message->setText("已更新会话密码");
+        });
+    }
+
+    CoreClient& client;
+    bool realtime, running{};
+    uint64_t sessionId{};
+    std::unique_ptr<bm_schedule_list_result, decltype(&bm_free)> list{nullptr, bm_free};
+    QComboBox *tasks{}, *compression{}, *overwrite{};
+    QLineEdit *name{}, *source{}, *directory{}, *prefix{}, *password{};
+    QCheckBox *enabled{}, *encrypted{};
+    QSpinBox *interval{}, *days{}, *count{};
+    QDateTimeEdit* first{};
+    FilterDialog* filters{};
+    QPushButton* toggle{};
+    QLabel* message{};
+};
+
+class SchedulePage final : public AutomationPage {
+public:
+    explicit SchedulePage(CoreClient& owner) : AutomationPage(owner, false) {}
+};
+
+class RealtimePage final : public AutomationPage {
+public:
+    explicit RealtimePage(CoreClient& owner) : AutomationPage(owner, true) {}
+};
+
 class TaskProgressDialog final : public QWidget {
 public:
     explicit TaskProgressDialog(CoreClient& client) {
@@ -264,6 +579,8 @@ public:
         });
         connect(&client, &CoreClient::progress, this, &TaskProgressDialog::updateProgress, Qt::QueuedConnection);
     }
+
+    void showHistory(const QString& text) { details->setPlainText(text); }
 
     void begin() {
         details->clear();
@@ -306,7 +623,7 @@ MainWindow::MainWindow() {
     layout->setContentsMargins(0, 0, 0, 0);
     auto nav = new QListWidget;
     nav->setFixedWidth(150);
-    nav->addItems({"创建备份", "还原备份"});
+    nav->addItems({"创建备份", "还原备份", "定时备份", "实时备份"});
     auto content = new QVBoxLayout;
     content->setContentsMargins(30, 26, 30, 24);
     auto pages = new QStackedWidget;
@@ -330,6 +647,19 @@ MainWindow::MainWindow() {
     });
     pages->addWidget(backup);
     pages->addWidget(restore);
+    auto schedule = new SchedulePage(client);
+    auto realtime = new RealtimePage(client);
+    pages->addWidget(schedule);
+    pages->addWidget(realtime);
+    schedule->history = realtime->history = [status](QString text) { status->showHistory(text); };
+    connect(&client, &CoreClient::realtimeProgress, this, [=](QString text) {
+        if (!client.busy() && realtime->isVisible()) status->showHistory(text);
+    }, Qt::QueuedConnection);
+    connect(&client, &CoreClient::managementBusy, this, [=](bool active) {
+        pages->setEnabled(!active);
+        nav->setEnabled(!active);
+        if (!active && exiting) close();
+    });
     connect(nav, &QListWidget::currentRowChanged, pages, &QStackedWidget::setCurrentIndex);
     connect(nav, &QListWidget::currentRowChanged, this, [=] {
         for (auto edit : pages->findChildren<QLineEdit*>()) {
@@ -372,6 +702,9 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     exiting = true;
     if (client.busy()) {
         client.cancelCurrent();
+        event->ignore();
+    } else if (client.realtimeId || client.schedulerRunning) {
+        client.shutdown();
         event->ignore();
     } else {
         event->accept();
