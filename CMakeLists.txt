@@ -15,6 +15,7 @@ find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
 find_package(GTest 1.14 CONFIG REQUIRED)
 
 set(core_sources
+    src/core/automation/backup_scheduler.cpp
     src/core/automation/execution_log.cpp
     src/core/automation/schedule_store.cpp
     src/core/operations/backup/filter_engine.cpp
@@ -63,6 +64,7 @@ enable_testing()
 add_executable(backup_core_tests
     ${core_sources}
     tests/api_test.cpp
+    tests/scheduler_test.cpp
     tests/execution_log_test.cpp
     tests/schedule_store_test.cpp
     tests/filter_test.cpp
