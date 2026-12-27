@@ -15,6 +15,11 @@ find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
 find_package(GTest 1.14 CONFIG REQUIRED)
 
 set(core_sources
+    src/core/operations/restore/restore_service.cpp
+    src/core/operations/backup/backup_service.cpp
+    src/core/operations/restore/restore_planner.cpp
+    src/core/operations/backup/write_entries.cpp
+    src/core/operations/restore/destination.cpp
     src/core/archive/bkm_writer.cpp
     src/core/archive/bkm_reader.cpp
     src/core/archive/bkm_format.cpp
@@ -24,7 +29,7 @@ set(core_sources
     src/core/archive/stream/file_stream.cpp
     src/core/filesystem/file_system_adapter.cpp
 )
-add_library(backup_core SHARED src/api/core.cpp ${core_sources})
+add_library(backup_core SHARED src/api/core.cpp src/api/execute.cpp ${core_sources})
 target_compile_definitions(backup_core PRIVATE BM_BUILD_DLL BM_VERSION="${PROJECT_VERSION}")
 target_include_directories(backup_core PUBLIC include PRIVATE src)
 target_link_libraries(backup_core PRIVATE OpenSSL::Crypto kernel32 advapi32)
@@ -33,7 +38,9 @@ add_executable(backup_master src/cli/main.cpp)
 set_target_properties(backup_master PROPERTIES OUTPUT_NAME backup-master)
 target_link_libraries(backup_master PRIVATE backup_core)
 
-add_executable(backup_master_gui WIN32 src/gui/main.cpp)
+qt6_wrap_cpp(gui_moc src/gui/core_client.h)
+set(gui_sources src/gui/core_client.cpp src/gui/main_window.cpp ${gui_moc})
+add_executable(backup_master_gui WIN32 src/gui/main.cpp ${gui_sources})
 set_target_properties(backup_master_gui PROPERTIES OUTPUT_NAME backup-master-gui)
 target_link_libraries(backup_master_gui PRIVATE backup_core Qt6::Widgets)
 add_custom_command(TARGET backup_master_gui POST_BUILD
@@ -45,6 +52,11 @@ enable_testing()
 add_executable(backup_core_tests
     ${core_sources}
     tests/api_test.cpp
+    tests/cli_test.cpp
+    tests/gui_test.cpp
+    ${gui_sources}
+    tests/workflow_test.cpp
+    tests/operation_test.cpp
     tests/archive_io_test.cpp
     tests/bkm_format_test.cpp
     tests/archive_types_test.cpp
@@ -59,12 +71,13 @@ add_executable(backup_core_tests
     tests/version_test.cpp
 )
 target_include_directories(backup_core_tests PRIVATE src)
-target_link_libraries(backup_core_tests PRIVATE backup_core GTest::gtest_main OpenSSL::Crypto)
+add_dependencies(backup_core_tests backup_master backup_master_gui)
+target_link_libraries(backup_core_tests PRIVATE backup_core GTest::gtest_main OpenSSL::Crypto Qt6::Widgets)
 include(GoogleTest)
 gtest_discover_tests(backup_core_tests DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 30)
 add_test(NAME cli_help COMMAND backup_master --help)
 set_tests_properties(cli_help PROPERTIES PASS_REGULAR_EXPRESSION "backup-master")
-add_test(NAME cli_unavailable COMMAND backup_master backup)
-set_tests_properties(cli_unavailable PROPERTIES WILL_FAIL TRUE)
+add_test(NAME cli_missing_args COMMAND backup_master backup)
+set_tests_properties(cli_missing_args PROPERTIES WILL_FAIL TRUE)
 add_test(NAME gui_smoke COMMAND backup_master_gui --smoke-test)
 set_tests_properties(gui_smoke PROPERTIES TIMEOUT 15)

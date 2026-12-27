@@ -1,0 +1,95 @@
+#include "backup_service.h"
+#include "core/common/path_validator.h"
+#include <filesystem>
+#include <atomic>
+
+namespace bm {
+namespace {
+namespace fs = std::filesystem;
+
+class TemporaryArchive {
+public:
+    TemporaryArchive(const FileSystemAdapter& adapter, const fs::path& parent)
+        : disk(adapter) {
+        static std::atomic<uint64_t> sequence{};
+        for (;;) {
+            path = (parent / (".bkm-" + std::to_string(GetCurrentProcessId()) + "-" +
+                    std::to_string(GetTickCount64()) + "-" + std::to_string(sequence++) + ".tmp")).u8string();
+            try {
+                file = disk.createWrite(path);
+                try {
+                    id = disk.identity(file.get(), path);
+                } catch (...) {
+                    file.reset();
+                    try { disk.remove(path); } catch (...) {}
+                    throw;
+                }
+                return;
+            } catch (const Error& e) {
+                if (e.code() != ErrorCode::CONFLICT) throw;
+            }
+        }
+    }
+
+    ~TemporaryArchive() noexcept {
+        if (!committed) {
+            file.reset();
+            try { disk.removeCreated(path, id); } catch (...) {}
+        }
+    }
+
+    std::string commit(const BackupOptions& options) {
+        auto result = disk.commitArchive(path, options.archivePath, options.overwrite);
+        committed = true;
+        return result;
+    }
+
+    const FileSystemAdapter& disk;
+    std::string path;
+    FileHandle file;
+    FileId id;
+    bool committed{};
+};
+
+} // namespace
+
+BackupResult BackupService::backup(const BackupOptions& input, ProgressReporter& progress,
+                                   const CancelToken& cancel) const {
+    detail::BackupSlot slot(coordinator);
+    progress.reportPhase(Phase::VALIDATE);
+    cancel.check();
+    BackupOptions options = input;
+    options.sourceRoot = disk.absolutePath(input.sourceRoot);
+    options.archivePath = disk.absolutePath(input.archivePath);
+    auto output = fs::u8path(options.archivePath);
+    auto parent = output.parent_path();
+    if (disk.fileInfo(options.sourceRoot).type != EntryType::DIRECTORY) {
+        throw Error(ErrorCode::INVALID_ARG, "请选择普通源目录", input.sourceRoot);
+    }
+    auto sourceLock = disk.lockDirectory(options.sourceRoot);
+    auto targetLock = disk.lockDirectory(parent.u8string(), FILE_ADD_FILE);
+    if (PathValidator::within(disk.finalPath(options.sourceRoot), disk.finalPath(parent.u8string()))) {
+        throw Error(ErrorCode::INVALID_ARG, "请将归档保存在源目录之外", input.archivePath);
+    }
+    if (disk.exists(options.archivePath) && (options.overwrite == OverwritePolicy::FAIL ||
+        disk.fileInfo(options.archivePath).type != EntryType::REGULAR)) {
+        throw Error(ErrorCode::CONFLICT, "目标归档已存在或类型错误", input.archivePath);
+    }
+    auto entries = scanner.scan(options.sourceRoot, cancel, progress);
+    if (entries.empty()) throw Error(ErrorCode::FILTER_EMPTY, "源目录没有可备份的条目", input.sourceRoot);
+    for (const auto& item : entries) {
+        cancel.check();
+        if (item.entry.type != EntryType::DIRECTORY && item.entry.type != EntryType::REGULAR) {
+            throw Error(ErrorCode::UNSUPPORTED, "当前仅支持普通文件和目录", item.diskPath);
+        }
+    }
+
+    TemporaryArchive temp(disk, parent);
+    auto writer = archives.createWriter(std::move(temp.file), {}, temp.path);
+    auto bytes = detail::writeEntries(entries, *writer, progress, cancel);
+    writer->finish(cancel);
+    cancel.check();
+    return {temp.commit(options), entries.size(), bytes};
+}
+
+} // namespace bm

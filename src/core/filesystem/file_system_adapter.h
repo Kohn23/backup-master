@@ -33,10 +33,16 @@ public:
     using Path = std::string;
     std::vector<Path> enumerate(const Path& dir, const std::function<void()>& check = {}) const;
     FileInfo fileInfo(const Path& path) const;
+    bool exists(const Path& path) const;
+    Path absolutePath(const Path& path) const;
+    std::wstring finalPath(const Path& path) const;
+    FileHandle lockDirectory(const Path& path, DWORD access = FILE_READ_ATTRIBUTES) const;
     FileHandle openRead(const Path& path) const;
     FileHandle createWrite(const Path& path) const;
     void createDirectory(const Path& path) const;
     void remove(const Path& path) const;
+    FileId identity(HANDLE handle, const Path& path) const;
+    void removeCreated(const Path& path, FileId expected) const;
     Path commitArchive(const Path& temp, const Path& target, OverwritePolicy policy) const;
 };
 

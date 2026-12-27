@@ -189,6 +189,49 @@ std::vector<Path> FileSystemAdapter::enumerate(const Path& dir,
     return result;
 }
 
+bool FileSystemAdapter::exists(const Path& path) const {
+    auto name = nativePath(path);
+    if (GetFileAttributesW(name.c_str()) != INVALID_FILE_ATTRIBUTES) return true;
+    auto code = GetLastError();
+    if (code == ERROR_FILE_NOT_FOUND || code == ERROR_PATH_NOT_FOUND) return false;
+    fileError(path, "检查路径", code);
+}
+
+Path FileSystemAdapter::absolutePath(const Path& path) const {
+    auto name = nativePath(path);
+    if (name.rfind(L"\\\\?\\UNC\\", 0) == 0) {
+        name = L"\\\\" + name.substr(8);
+    } else {
+        name.erase(0, 4);
+    }
+    while (name.size() > 3 && name.back() == L'\\') name.pop_back();
+    if (name.find(L':', 2) != name.npos || name.find(L"\\..\\") != name.npos ||
+        name.find(L"\\.\\") != name.npos) {
+        throw Error(ErrorCode::INVALID_ARG, "路径无效", path);
+    }
+    return utf8(name, path);
+}
+
+std::wstring FileSystemAdapter::finalPath(const Path& path) const {
+    auto file = openFile(path, FILE_READ_ATTRIBUTES,
+                         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, OPEN_EXISTING);
+    std::wstring result(32768, 0);
+    DWORD n = GetFinalPathNameByHandleW(file.get(), result.data(), DWORD(result.size()), 0);
+    if (!n || n >= result.size()) fileError(path, "解析最终路径", n ? ERROR_BUFFER_OVERFLOW : GetLastError());
+    result.resize(n);
+    if (result.back() == L'\\') result.pop_back();
+    return result;
+}
+
+FileHandle FileSystemAdapter::lockDirectory(const Path& path, DWORD access) const {
+    auto handle = openFile(path, access, FILE_SHARE_READ | FILE_SHARE_WRITE, OPEN_EXISTING);
+    auto attrs = describe(handle.get(), path).dwFileAttributes;
+    if (!(attrs & FILE_ATTRIBUTE_DIRECTORY) || (attrs & FILE_ATTRIBUTE_REPARSE_POINT)) {
+        throw Error(ErrorCode::CONFLICT, "路径必须为普通目录且不能经过重解析点", path);
+    }
+    return handle;
+}
+
 FileHandle FileSystemAdapter::openRead(const Path& path) const {
     auto handle = openFile(path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING);
     if (describe(handle.get(), path).dwFileAttributes &
@@ -206,6 +249,24 @@ void FileSystemAdapter::createDirectory(const Path& path) const {
     auto name = nativePath(path);
     if (!CreateDirectoryW(name.c_str(), nullptr)) {
         fileError(path, "创建目录", GetLastError());
+    }
+}
+
+FileId FileSystemAdapter::identity(HANDLE handle, const Path& path) const {
+    auto raw = describe(handle, path);
+    return {raw.dwVolumeSerialNumber, (uint64_t(raw.nFileIndexHigh) << 32) | raw.nFileIndexLow};
+}
+
+void FileSystemAdapter::removeCreated(const Path& path, FileId expected) const {
+    // 检查与删除使用同一句柄。即使原路径已被其他程序占用也不能删除替代文件。
+    auto handle = openFile(path, DELETE | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                           OPEN_EXISTING);
+    if (identity(handle.get(), path) != expected) {
+        throw Error(ErrorCode::CONFLICT, "路径已被其他对象替换，已保留", path);
+    }
+    FILE_DISPOSITION_INFO info{TRUE};
+    if (!SetFileInformationByHandle(handle.get(), FileDispositionInfo, &info, sizeof(info))) {
+        fileError(path, "清理还原对象", GetLastError());
     }
 }
 

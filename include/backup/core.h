@@ -58,6 +58,57 @@ BM_API void __cdecl bm_cancel_destroy(bm_cancel_t handle);
 /* 每个非空顶层动态结果整体释放一次。不得用于句柄或版本字符串。 */
 BM_API void __cdecl bm_free(void* data);
 
+enum bm_overwrite_policy {
+    BM_OVERWRITE_UNIQUE = 0, BM_OVERWRITE_REPLACE = 1, BM_OVERWRITE_FAIL = 2
+};
+
+typedef struct bm_backup_options {
+    uint32_t struct_size;
+    const char* source_root;
+    const char* archive_path;
+    int32_t overwrite; /* 缺省 BM_OVERWRITE_UNIQUE */
+} bm_backup_options;
+
+typedef struct bm_backup_result {
+    uint32_t struct_size;
+    char* archive_path;
+    uint64_t entry_count;
+    uint64_t data_bytes;
+} bm_backup_result;
+
+typedef struct bm_restore_options {
+    uint32_t struct_size;
+    const char* archive_path;
+    const char* dest_dir;
+} bm_restore_options;
+
+typedef struct bm_residual_item {
+    const char* path;
+    const char* reason;
+} bm_residual_item;
+
+typedef struct bm_rollback_report {
+    uint32_t struct_size;
+    uint64_t count;
+    const bm_residual_item* items;
+} bm_rollback_report;
+
+typedef struct bm_restore_result {
+    uint32_t struct_size;
+    uint64_t file_count;
+    uint64_t directory_count;
+    uint64_t link_count;
+    bm_rollback_report* rollback;
+} bm_restore_result;
+
+/* 同步调用。options、result 必填，先清零并设置 struct_size。输入与回调上下文保持至返回。
+   回调、取消句柄和错误输出可为空。返回后对 archive_path、rollback 各调用一次 bm_free，
+   包括失败时的非空报告。报告内的子项与字符串无需单独释放。 */
+BM_API int32_t __cdecl bm_backup_execute(const bm_backup_options* options, bm_backup_result* result,
+    bm_progress_fn callback, void* user_data, bm_cancel_t cancel, bm_error* error);
+BM_API int32_t __cdecl bm_restore_execute(const bm_restore_options* options, bm_restore_result* result,
+    bm_progress_fn callback, void* user_data, bm_cancel_t cancel, bm_error* error);
+
 #ifdef __cplusplus
 }
 #endif

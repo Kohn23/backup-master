@@ -30,6 +30,9 @@ public:
     }
 
     static std::wstring validateRelativePath(const std::string& path);
+    static std::string checkDestinationBoundary(const std::string& root, const std::string& path);
+    static void checkPathConflicts(const std::string& root);
+    static bool within(std::wstring_view root, std::wstring_view path);
 
     void insert(const std::string& path, bool directory);
 

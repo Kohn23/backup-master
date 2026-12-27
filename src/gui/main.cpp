@@ -1,21 +1,13 @@
-#include <backup/core.h>
+#include "main_window.h"
 #include <QApplication>
-#include <QLabel>
-#include <QMainWindow>
 #include <QTimer>
 
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
-    QMainWindow window;
-    window.setWindowTitle("BackupMaster");
-    auto* label = new QLabel(QStringLiteral("BackupMaster %1").arg(
-        QString::fromUtf8(bm_version())), &window);
-    label->setAlignment(Qt::AlignCenter);
-    window.setCentralWidget(label);
-    window.resize(640, 400);
+    MainWindow window;
     if (app.arguments().contains("--smoke-test")) {
         window.setAttribute(Qt::WA_DontShowOnScreen);
-        QTimer::singleShot(0, &window, &QWidget::close);
+        QTimer::singleShot(0, &app, &QApplication::quit);
     }
     window.show();
     return app.exec();

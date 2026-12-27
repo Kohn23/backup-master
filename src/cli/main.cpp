@@ -1,21 +1,133 @@
 #include <backup/core.h>
-#include <iostream>
-#include <string_view>
 #include <windows.h>
+#include <filesystem>
+#include <iostream>
+#include <map>
+#include <mutex>
+#include <string>
 
-int main(int argc, char** argv) {
-    SetConsoleOutputCP(CP_UTF8);
-    if (argc == 2) {
-        const std::string_view arg(argv[1]);
-        if (arg == "help" || arg == "--help") {
-            std::cout << "用法：backup-master help | version\n";
+namespace {
+std::mutex tokenMutex;
+bm_cancel_t active{};
+
+BOOL WINAPI interrupt(DWORD signal) {
+    if (signal != CTRL_C_EVENT && signal != CTRL_BREAK_EVENT) return FALSE;
+    std::lock_guard<std::mutex> guard(tokenMutex);
+    bm_cancel_request(active);
+    return TRUE;
+}
+
+class ConsoleCancel {
+public:
+    ConsoleCancel() {
+        active = bm_cancel_create();
+        SetConsoleCtrlHandler(interrupt, TRUE);
+    }
+    ~ConsoleCancel() {
+        SetConsoleCtrlHandler(interrupt, FALSE);
+        std::lock_guard<std::mutex> guard(tokenMutex);
+        bm_cancel_destroy(active);
+        active = nullptr;
+    }
+};
+
+void progress(const bm_progress* info, void*) {
+    const char* stages[] = {"校验", "扫描", "写入", "还原", "验证", "清理"};
+    std::cerr << stages[info->phase] << " ";
+    if (info->total_bytes) {
+        std::cerr << int(100.0 * info->processed_bytes / info->total_bytes) << "% ";
+    }
+    std::cerr << info->current_path << "\n";
+}
+
+int usage() {
+    std::cerr << "参数错误，请运行 backup-master help 查看用法。\n";
+    return 2;
+}
+
+class BackupCli {
+public:
+    static int mapExitCode(int code) {
+        return code == BM_OK ? 0 : code == BM_ERR_INVALID_ARG ? 2 : 1;
+    }
+
+    static int main(int argc, wchar_t** argv) {
+        if (argc < 2) return usage();
+        std::wstring command(argv[1]);
+        if (argc == 2 && (command == L"help" || command == L"--help")) {
+            std::cout << "用法：backup-master help | version\n"
+                      << "backup-master backup --source <目录> --archive <文件> [--overwrite unique|replace|fail]\n"
+                      << "backup-master restore --archive <文件> --dest <新目录或空目录>\n"
+                      << "默认生成唯一文件名，按 Ctrl+C 取消。\n";
             return 0;
         }
-        if (arg == "version" || arg == "--version") {
+        if (argc == 2 && (command == L"version" || command == L"--version")) {
             std::cout << bm_version() << '\n';
             return 0;
         }
+        bool backup = command == L"backup";
+        if ((!backup && command != L"restore") || argc % 2) return usage();
+        std::map<std::wstring, std::string> args;
+        for (int i = 2; i < argc; i += 2) {
+            std::wstring key(argv[i]);
+            if (key != L"--archive" && (backup ? key != L"--source" && key != L"--overwrite" &&
+                key != L"--compress" : key != L"--dest" && key != L"--metadata")) return usage();
+            auto value = std::filesystem::path(argv[i + 1]).u8string();
+            if (value.empty() || value.rfind("--", 0) == 0 || !args.emplace(key, value).second) return usage();
+        }
+        if (!args.count(L"--archive") || !args.count(backup ? L"--source" : L"--dest")) return usage();
+        if ((args.count(L"--compress") && args[L"--compress"] != "none") ||
+            (args.count(L"--metadata") && args[L"--metadata"] != "none")) return usage();
+        auto archive = args[L"--archive"].c_str();
+        bm_error error{};
+        ConsoleCancel cancel;
+        if (!active) {
+            std::cerr << "无法创建取消句柄，请重试。\n";
+            return 1;
+        }
+        int code;
+        if (backup) {
+            int policy = BM_OVERWRITE_UNIQUE;
+            if (args.count(L"--overwrite")) {
+                auto value = args[L"--overwrite"];
+                if (value == "replace") policy = BM_OVERWRITE_REPLACE;
+                else if (value == "fail") policy = BM_OVERWRITE_FAIL;
+                else if (value != "unique") return usage();
+            }
+            bm_backup_options options{sizeof(options), args[L"--source"].c_str(), archive, policy};
+            bm_backup_result result{};
+            result.struct_size = sizeof(result);
+            code = bm_backup_execute(&options, &result, progress, nullptr, active, &error);
+            if (!code) std::cout << "备份成功，共 " << result.entry_count << " 项，保存到 " << result.archive_path << '\n';
+            bm_free(result.archive_path);
+        } else {
+            bm_restore_options options{sizeof(options), archive, args[L"--dest"].c_str()};
+            bm_restore_result result{};
+            result.struct_size = sizeof(result);
+            code = bm_restore_execute(&options, &result, progress, nullptr, active, &error);
+            if (!code) std::cout << "还原成功，共 " << result.file_count << " 个文件，"
+                                << result.directory_count << " 个目录。\n";
+            if (result.rollback) {
+                for (uint64_t i = 0; i < result.rollback->count; ++i) {
+                    auto& item = result.rollback->items[i];
+                    std::cerr << "残留 " << item.path << "：" << item.reason << '\n';
+                }
+                bm_free(result.rollback);
+            }
+        }
+        if (code) std::cerr << error.message << "\n请检查路径、文件状态与访问权限。\n";
+        else std::cerr << "完成 100%\n";
+        return mapExitCode(code);
     }
-    std::cerr << "命令无效或暂不支持，请运行 backup-master --help。\n";
-    return 2;
+};
+} // namespace
+
+int wmain(int argc, wchar_t** argv) {
+    SetConsoleOutputCP(CP_UTF8);
+    try {
+        return BackupCli::main(argc, argv);
+    } catch (...) {
+        std::cerr << "无法处理命令，请检查输入路径。\n";
+        return 1;
+    }
 }
