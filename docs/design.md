@@ -8,14 +8,14 @@
 | --- | --- |
 | 目标平台 | Windows 10/11 64 位（x86-64） |
 | 编程语言 | C++17 |
-| 编译器与工具链 | MSVC 2022（v143）及 Windows SDK 10.0.19041 及以上 |
+| 编译器与工具链 | 最低为 Visual Studio 2019 16.11（MSVC 19.29，v142），也支持 Visual Studio 2022（v143）。Windows SDK 10.0.19041 及以上 |
 | 构建系统 | CMake 3.24 及以上，使用 `CMakePresets.json` 统一 Debug/Release 预设 |
 | GUI 框架 | Qt 6.5 及以上（Core、Gui、Widgets 模块） |
 | 加密库 | OpenSSL 3.x（EVP 接口） |
 | 单元测试框架 | GoogleTest 1.14 及以上 |
 | 文档与图表 | PlantUML（仓库内置 `third/plantuml/plantuml.jar`） |
 | 版本管理 | Git，按功能分支开发并通过合并请求评审 |
-| 开发工具 | Visual Studio 2022、Visual Studio Code |
+| 开发工具 | Visual Studio 2019 16.11 或 2022（可仅安装 Build Tools）、Visual Studio Code |
 
 编码约定：
 
@@ -30,7 +30,7 @@
 | 依赖 | 版本 | 用途 | 引入方式 |
 | --- | --- | --- | --- |
 | OpenSSL | 3.x | AES-256-CBC 加解密、PKCS#7 填充、PBKDF2-HMAC-SHA-256 密钥派生、SHA-256 散列、随机数生成（`EVP_KDF`、`EVP_CIPHER`、`EVP_MD`、`RAND_bytes`） | 通过 vcpkg manifest 安装，`find_package(OpenSSL REQUIRED)`，链接 `OpenSSL::Crypto` |
-| Qt | 6.5 及以上 | 图形界面控件、布局、文件对话框、事件循环与信号槽 | 通过 Qt Online Installer 安装 MSVC 2022 64 位套件，由 `CMAKE_PREFIX_PATH` 指定路径，链接 `Qt6::Widgets` |
+| Qt | 6.5 及以上 | 图形界面控件、布局、文件对话框、事件循环与信号槽 | 通过 Qt Online Installer 安装与所选工具链兼容的 MSVC x64 套件，由 `CMAKE_PREFIX_PATH` 指定路径，链接 `Qt6::Widgets` |
 | GoogleTest | 1.14 及以上 | 单元测试与集成测试 | 通过 vcpkg manifest 安装，`find_package(GTest REQUIRED)`，测试目标链接 `GTest::gtest_main` |
 | Windows SDK / Win32 API | Windows 10 及以上 | 目录枚举与文件读写、文件唯一标识、符号链接与硬链接、安全描述符与 ACL、文件时间与属性、`ReadDirectoryChangesW` 目录变化通知 | 系统库 `kernel32`、`advapi32` 等，不引入第三方封装 |
 | C++17 标准库 | 随编译器 | 容器、字符串、线程、互斥量、条件变量、时间与文件系统路径处理 | 编译器自带 |
@@ -659,13 +659,13 @@ LZ77 在单个分块内进行滑动窗口压缩，窗口不跨分块以便独立
 
 - 全局设置 `CMAKE_CXX_STANDARD 17`、`CMAKE_CXX_STANDARD_REQUIRED ON`、`CMAKE_CXX_EXTENSIONS OFF`；MSVC 启用 `/W4 /permissive- /utf-8`，定义 `NOMINMAX` 与 `WIN32_LEAN_AND_MEAN`。
 - `backup_core` 定义导出宏 `BM_BUILD_DLL`，对外包含目录为 `include/`；其他目标链接导入库并包含同一头文件。
-- 使用 `vcpkg.json` 声明 `openssl` 与 `gtest` 依赖；通过 `VCPKG_ROOT` 与工具链文件接入。Qt 6 使用官方安装的 MSVC 2022 64 位套件，由 `CMAKE_PREFIX_PATH` 指向其 `lib/cmake` 所在目录。
-- 通过 `CMakePresets.json` 提供 `windows-msvc-debug` 与 `windows-msvc-release` 预设（Visual Studio 17 2022 生成器，x64 架构），构建产物输出到 `build/` 下的对应预设目录。
+- 使用 `vcpkg.json` 声明 `openssl` 与 `gtest` 依赖；通过 `VCPKG_ROOT` 与工具链文件接入。Qt 6 使用与工具链兼容的 MSVC x64 套件（v142 基线使用 Qt 6.5.3 MSVC 2019 x64），由 `CMAKE_PREFIX_PATH` 指向其 `lib/cmake` 所在目录。
+- 默认预设 windows-msvc-debug 和 windows-msvc-release 使用 Visual Studio 16 2019 生成器、v142 和 x64 架构。扩展预设 windows-msvc2022-debug 和 windows-msvc2022-release 使用 Visual Studio 17 2022 生成器、v143 和 x64 架构。CMakePresets.json 将构建目录隔离在 `build/<工具集>/<预设名>/` 下。
 - 测试目标通过 `enable_testing()` 与 `add_test` 注册，供命令行与 IDE 测试资源管理器发现。
 
 #### 2.7.3 构建、测试与运行
 
-在仓库根目录执行：
+设置 VCPKG_ROOT 和 CMAKE_PREFIX_PATH 后，在仓库根目录运行 scripts/check.ps1 完成默认双配置预检、构建与测试。使用 VS 2022 时指定 -Toolset v143。以下为默认 Release 单步命令。
 
 ```powershell
 cmake --preset windows-msvc-release
