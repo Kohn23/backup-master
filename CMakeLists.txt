@@ -15,6 +15,7 @@ find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
 find_package(GTest 1.14 CONFIG REQUIRED)
 
 set(core_sources
+    src/core/codec/compress/rle_codec.cpp
     src/core/operations/restore/restore_service.cpp
     src/core/operations/backup/backup_service.cpp
     src/core/operations/restore/restore_planner.cpp
@@ -52,6 +53,7 @@ enable_testing()
 add_executable(backup_core_tests
     ${core_sources}
     tests/api_test.cpp
+    tests/rle_codec_test.cpp
     tests/cli_test.cpp
     tests/gui_test.cpp
     ${gui_sources}
