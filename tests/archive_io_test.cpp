@@ -144,5 +144,54 @@ TEST_F(ArchiveIO, DamageAndCallbackOrdering) {
     }
 }
 
+TEST_F(ArchiveIO, TransformMatrixAndTamper) {
+    std::string data = std::string(70000, 'z') + "不可泄露的内容";
+    auto path = root + "/archive";
+    put(root + "/file", data);
+    auto original = fs.openRead(root + "/file");
+    FileByteSource source(original, "file");
+    for (auto algo : {CompressionAlgo::NONE, CompressionAlgo::RLE, CompressionAlgo::HUFFMAN, CompressionAlgo::LZ77}) {
+        for (auto cipher : {CipherAlgo::NONE, CipherAlgo::AES_256_CBC}) {
+            ArchiveOptions options{algo, cipher, "测试口令", 4096};
+            auto writer = factory.createWriter(fs.createWrite(path), options);
+            ArchiveEntry entry;
+            entry.path = "文件名.txt";
+            entry.dataLen = data.size();
+            source.rewind();
+            writer->writeEntry(entry, &source, cancel);
+            writer->finish(cancel);
+            auto bytes = get(path);
+            auto file = fs.openRead(path);
+            auto reader = factory.createReader(file, options.password);
+            ASSERT_EQ(reader->info().cipher, cipher);
+            ASSERT_EQ(reader->info().compression, algo);
+            ASSERT_EQ(reader->nextEntry()->path, entry.path);
+            std::string decoded(data.size(), 0);
+            EXPECT_EQ(reader->readEntryData(decoded.data(), decoded.size()), data.size());
+            reader->finish();
+            EXPECT_EQ(decoded, data);
+            if (cipher != CipherAlgo::NONE) {
+                EXPECT_EQ(bytes.find(entry.path), bytes.npos);
+                EXPECT_EQ(bytes.find("不可泄露的内容"), bytes.npos);
+                EXPECT_EQ(bytes.find(options.password), bytes.npos);
+                EXPECT_EQ((bytes.size() - 128) % 16, 0u);
+                try {
+                    factory.createReader(file, "错误")->scan(progress, cancel);
+                    FAIL();
+                } catch (const Error& e) {
+                    EXPECT_EQ(e.code(), ErrorCode::PASSWORD);
+                }
+                file.reset();
+                bytes[bytes.size() - 17] ^= 1;
+                put(path, bytes);
+                file = fs.openRead(path);
+                EXPECT_THROW(factory.createReader(file, options.password)->scan(progress, cancel), Error);
+            }
+            file.reset();
+            fs.remove(path);
+        }
+    }
+}
+
 } // namespace
-} // namespace bm
+} // namespace bm::test

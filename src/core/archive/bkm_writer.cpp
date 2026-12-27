@@ -1,4 +1,6 @@
 #include "archive_factory.h"
+#include "core/codec/stream/cipher_stream.h"
+#include "core/codec/stream/compression_stream.h"
 #include "bkm_format.h"
 #include "stream/file_stream.h"
 #include "core/common/path_validator.h"
@@ -10,8 +12,28 @@ using namespace bkm;
 
 class BkmArchiveWriter final : public ArchiveWriter {
 public:
-    BkmArchiveWriter(FileHandle file, std::string path)
+    BkmArchiveWriter(FileHandle file, std::string path, const ArchiveOptions& options)
         : output(std::move(file)), name(std::move(path)), sink(output, name) {
+        if (options.cipher != CipherAlgo::NONE) {
+            CipherParameters parameters;
+            auto cipher = CodecFactory::createCipher(options.cipher, CipherMode::ENCRYPT,
+                                                      options.password, parameters);
+            encryption = std::make_unique<EncryptSink>(sink, std::move(cipher));
+            payload = encryption.get();
+            header.flags |= 2;
+            header.cipherAlgo = uint8_t(options.cipher);
+            header.iv = parameters.iv;
+            header.salt = parameters.salt;
+            header.kdfIterations = parameters.kdfIterations;
+            header.storedSize = 16; // 空负载的填充块，收尾时按实际文件长度回填。
+        }
+        if (options.compression != CompressionAlgo::NONE) {
+            compression = std::make_unique<CompressSink>(*payload, options.compression, options.chunkSize);
+            payload = compression.get();
+            header.flags |= 1;
+            header.compressionAlgo = uint8_t(options.compression);
+            header.chunkSize = options.chunkSize;
+        }
         auto placeholder = BkmFormat::writeHeader(header);
         sink.write(placeholder.data(), placeholder.size());
     }
@@ -62,7 +84,12 @@ public:
         try {
             cancel.check();
             header.payloadHash = hasher.final();
-            header.storedSize = header.plaintextSize;
+            if (compression) compression->finish();
+            cancel.check();
+            if (encryption) encryption->finish();
+            LARGE_INTEGER size{};
+            if (!GetFileSizeEx(output.get(), &size)) fileError(name, "读取归档长度", GetLastError());
+            header.storedSize = size.QuadPart - 128;
             auto bytes = BkmFormat::writeHeader(header);
             sink.flush();
             FileByteSource(output, name).rewind();
@@ -87,7 +114,7 @@ private:
         if (size > UINT64_MAX - header.plaintextSize) {
             throw Error(ErrorCode::IO, "归档长度溢出", name);
         }
-        sink.write(data, size);
+        payload->write(data, size);
         hasher.update(data, size);
         header.plaintextSize += size;
     }
@@ -113,6 +140,9 @@ private:
     FileHandle output;
     std::string name;
     FileByteSink sink;
+    std::unique_ptr<EncryptSink> encryption;
+    std::unique_ptr<CompressSink> compression;
+    IByteSink* payload = &sink;
     ArchiveHeader header;
     PathValidator paths;
     Sha256Hasher hasher;
@@ -121,10 +151,7 @@ private:
 
 std::unique_ptr<ArchiveWriter> ArchiveFactory::createWriter(FileHandle file,
         const ArchiveOptions& options, std::string path) const {
-    if (options.compression != CompressionAlgo::NONE || options.cipher != CipherAlgo::NONE) {
-        throw Error(ErrorCode::UNSUPPORTED, "暂不支持压缩或加密", path);
-    }
-    return std::make_unique<BkmArchiveWriter>(std::move(file), std::move(path));
+    return std::make_unique<BkmArchiveWriter>(std::move(file), std::move(path), options);
 }
 
 } // namespace bm

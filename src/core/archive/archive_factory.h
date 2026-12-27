@@ -9,6 +9,8 @@ namespace bm {
 struct ArchiveOptions {
     CompressionAlgo compression{};
     CipherAlgo cipher{};
+    std::string_view password{};
+    uint32_t chunkSize = 1024 * 1024;
 };
 
 class ArchiveFactory {
