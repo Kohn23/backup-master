@@ -85,6 +85,8 @@ docs/
 docs/report/export/BackupMaster-report.docx
 ```
 
+加 `-Pdf` 可在同一次 Word 装配中导出同名 PDF。加 `-Anonymous` 可隐藏组号、实验室和成员身份，不修改封面输入文件。核验版可使用 `-OutputDir docs/report/export/review` 单独存放。正式提交前填写 `00-front.json`，去掉 `-Anonymous` 再生成两种格式。
+
 #### 2.2.2 构建图表 PNG
 
 单独构建图表：
