@@ -3,6 +3,12 @@
 #include <gtest/gtest.h>
 #include <type_traits>
 
+static_assert(std::is_abstract_v<bm::CompressionCodec> && std::is_abstract_v<bm::Cipher>);
+static_assert(int(bm::CompressionAlgo::NONE) == 0 && int(bm::CompressionAlgo::RLE) == 1 &&
+              int(bm::CompressionAlgo::HUFFMAN) == 2 && int(bm::CompressionAlgo::LZ77) == 3);
+static_assert(int(bm::CipherAlgo::NONE) == 0 && int(bm::CipherAlgo::AES_256_CBC) == 1);
+static_assert(sizeof(bm::CipherParameters::iv) == 16 && sizeof(bm::CipherParameters::salt) == 16);
+
 using namespace bm;
 
 static_assert(std::is_abstract_v<ArchiveReader> && std::is_abstract_v<ArchiveWriter>);

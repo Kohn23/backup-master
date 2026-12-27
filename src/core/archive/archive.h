@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/common/entry_type.h"
+#include "core/codec/codec.h"
 #include <cstddef>
 #include <functional>
 #include <optional>
@@ -30,9 +31,6 @@ struct ArchiveEntry {
     bool junction{};
     std::vector<uint8_t> extra;
 };
-
-enum class CompressionAlgo : uint8_t { NONE, RLE, HUFFMAN, LZ77 };
-enum class CipherAlgo : uint8_t { NONE, AES_256_CBC };
 
 struct ArchiveInfo {
     std::string format;
