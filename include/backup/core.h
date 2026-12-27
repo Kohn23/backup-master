@@ -126,6 +126,68 @@ BM_API int32_t __cdecl bm_backup_execute(const bm_backup_options* options, bm_ba
 BM_API int32_t __cdecl bm_restore_execute(const bm_restore_options* options, bm_restore_result* result,
     bm_progress_fn callback, void* user_data, bm_cancel_t cancel, bm_error* error);
 
+/* 定时配置仅保存处理选项，不保存密码。时间为 UTC Unix 秒，0 表示按周期对齐。
+   max_count 和 max_age_days 为零表示对应限制关闭。 */
+typedef struct bm_schedule_config {
+    uint32_t struct_size;
+    const char* task_id;
+    const char* name;
+    const char* source_root;
+    const char* archive_dir;
+    const char* prefix;
+    int64_t first_run;
+    uint32_t interval_seconds;
+    uint32_t max_count;
+    uint32_t max_age_days;
+    int32_t enabled;
+    int32_t encrypted;
+    int32_t compression;
+    int32_t overwrite;
+    uint32_t filter_count;
+    const bm_filter* filters;
+    int64_t next_run; /* 只读 */
+    const char* last_status; /* 只读 */
+} bm_schedule_config;
+
+typedef struct bm_schedule_list_result {
+    uint32_t struct_size;
+    uint64_t revision;
+    uint64_t count;
+    const bm_schedule_config* items;
+} bm_schedule_list_result;
+
+typedef struct bm_execution_record {
+    int64_t time;
+    int32_t code;
+    const char* task_id;
+    const char* message;
+    const char* archive;
+} bm_execution_record;
+
+typedef struct bm_execution_list {
+    uint32_t struct_size;
+    uint64_t count;
+    const bm_execution_record* items;
+} bm_execution_list;
+
+/* 列表由库整体分配，调用方对返回的顶层指针调用一次 bm_free。
+   新建时 id 指向至少 37 字节的缓冲区。增删改成功后写回新版本。 */
+BM_API int32_t __cdecl bm_schedule_list(bm_schedule_list_result** out, bm_error* error);
+BM_API int32_t __cdecl bm_schedule_create(const bm_schedule_config* config, uint64_t expected,
+    char id[37], uint64_t* revision, bm_error* error);
+BM_API int32_t __cdecl bm_schedule_update(const bm_schedule_config* config, uint64_t expected,
+    uint64_t* revision, bm_error* error);
+BM_API int32_t __cdecl bm_schedule_remove(const char* id, uint64_t expected, uint64_t* revision, bm_error* error);
+BM_API int32_t __cdecl bm_schedule_set_secret(const char* id, const char* password, bm_error* error);
+BM_API int32_t __cdecl bm_scheduler_start(bm_error* error);
+BM_API int32_t __cdecl bm_scheduler_stop(bm_error* error);
+/* 实时配置复用源、归档目录、前缀及处理选项。成功停止前保持回调上下文有效。
+   不得在回调中同步停止自身。卸载库前停止所有会话和调度器。 */
+BM_API int32_t __cdecl bm_realtime_start(const bm_schedule_config* config, const char* password,
+    bm_progress_fn callback, void* user_data, uint64_t* session, bm_error* error);
+BM_API int32_t __cdecl bm_realtime_stop(uint64_t session, bm_error* error);
+BM_API int32_t __cdecl bm_execution_log_recent(uint32_t limit, bm_execution_list** out, bm_error* error);
+
 #ifdef __cplusplus
 }
 #endif

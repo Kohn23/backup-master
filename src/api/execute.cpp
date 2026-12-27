@@ -1,23 +1,11 @@
 #include "adapter.h"
 #include "filters.h"
+#include "runtime.h"
 #include "core/operations/backup/backup_service.h"
 #include "core/operations/restore/restore_service.h"
 
 namespace bm::api {
 namespace {
-
-class CoreRuntime {
-public:
-    static CoreRuntime& instance() {
-        static CoreRuntime runtime;
-        return runtime;
-    }
-    TaskCoordinator tasks;
-    ArchiveFactory archives;
-    BackupService backups{tasks, archives};
-private:
-    CoreRuntime() = default;
-};
 
 template<class Options>
 const char* path(const Options* input, size_t offset) {
