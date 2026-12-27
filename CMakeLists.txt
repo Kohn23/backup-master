@@ -14,8 +14,9 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets)
 find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
 find_package(GTest 1.14 CONFIG REQUIRED)
 
+option(BM_ENABLE_VERIFY "Build standalone archive verification" ON)
+
 set(core_sources
-    src/core/operations/verify/verify_service.cpp
     src/core/automation/realtime_backup_service.cpp
     src/core/filesystem/windows_directory_watcher.cpp
     src/core/automation/retention_manager.cpp
@@ -45,7 +46,15 @@ set(core_sources
     src/core/archive/stream/file_stream.cpp
     src/core/filesystem/file_system_adapter.cpp
 )
-add_library(backup_core SHARED src/api/core.cpp src/api/execute.cpp src/api/automation.cpp src/api/verify.cpp ${core_sources})
+if(BM_ENABLE_VERIFY)
+    list(APPEND core_sources src/core/operations/verify/verify_service.cpp)
+endif()
+add_library(backup_core SHARED src/api/core.cpp src/api/execute.cpp src/api/automation.cpp ${core_sources})
+if(BM_ENABLE_VERIFY)
+    target_sources(backup_core PRIVATE src/api/verify.cpp)
+else()
+    target_compile_definitions(backup_core PUBLIC BM_DISABLE_VERIFY)
+endif()
 target_compile_definitions(backup_core PRIVATE BM_BUILD_DLL BM_VERSION="${PROJECT_VERSION}")
 target_include_directories(backup_core PUBLIC include PRIVATE src)
 target_link_libraries(backup_core PRIVATE OpenSSL::Crypto kernel32 advapi32)
@@ -68,8 +77,8 @@ enable_testing()
 add_executable(backup_core_tests
     ${core_sources}
     tests/api_test.cpp
-    tests/verify_test.cpp
-    tests/verify_api_test.cpp
+    $<$<BOOL:${BM_ENABLE_VERIFY}>:tests/verify_test.cpp>
+    $<$<BOOL:${BM_ENABLE_VERIFY}>:tests/verify_api_test.cpp>
     tests/automatic_api_test.cpp
     tests/schedule_lock_test.cpp
     tests/realtime_test.cpp
