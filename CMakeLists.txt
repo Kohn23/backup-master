@@ -15,6 +15,7 @@ find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
 find_package(GTest 1.14 CONFIG REQUIRED)
 
 set(core_sources
+    src/core/operations/verify/verify_service.cpp
     src/core/automation/realtime_backup_service.cpp
     src/core/filesystem/windows_directory_watcher.cpp
     src/core/automation/retention_manager.cpp
@@ -67,6 +68,7 @@ enable_testing()
 add_executable(backup_core_tests
     ${core_sources}
     tests/api_test.cpp
+    tests/verify_test.cpp
     tests/automatic_api_test.cpp
     tests/schedule_lock_test.cpp
     tests/realtime_test.cpp
