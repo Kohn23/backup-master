@@ -45,7 +45,7 @@ set(core_sources
     src/core/archive/stream/file_stream.cpp
     src/core/filesystem/file_system_adapter.cpp
 )
-add_library(backup_core SHARED src/api/core.cpp src/api/execute.cpp src/api/automation.cpp ${core_sources})
+add_library(backup_core SHARED src/api/core.cpp src/api/execute.cpp src/api/automation.cpp src/api/verify.cpp ${core_sources})
 target_compile_definitions(backup_core PRIVATE BM_BUILD_DLL BM_VERSION="${PROJECT_VERSION}")
 target_include_directories(backup_core PUBLIC include PRIVATE src)
 target_link_libraries(backup_core PRIVATE OpenSSL::Crypto kernel32 advapi32)
@@ -69,6 +69,7 @@ add_executable(backup_core_tests
     ${core_sources}
     tests/api_test.cpp
     tests/verify_test.cpp
+    tests/verify_api_test.cpp
     tests/automatic_api_test.cpp
     tests/schedule_lock_test.cpp
     tests/realtime_test.cpp

@@ -126,6 +126,29 @@ BM_API int32_t __cdecl bm_backup_execute(const bm_backup_options* options, bm_ba
 BM_API int32_t __cdecl bm_restore_execute(const bm_restore_options* options, bm_restore_result* result,
     bm_progress_fn callback, void* user_data, bm_cancel_t cancel, bm_error* error);
 
+#ifndef BM_DISABLE_VERIFY
+typedef struct bm_verify_options {
+    uint32_t struct_size;
+    const char* archive_path;
+    const char* password;
+} bm_verify_options;
+
+typedef struct bm_verify_result {
+    uint32_t struct_size;
+    int32_t valid;
+    uint64_t entry_count;
+    int32_t compression;
+    int32_t encrypted;
+    char failed_entry[1024];
+    char reason[1024];
+} bm_verify_result;
+
+/* 同步调用，输入在返回前有效。结果由调用方提供，清零并设置 struct_size。
+   仅成功时统计有效。失败信息按 UTF-8 边界截断，无法定位条目时 failed_entry 为空。 */
+BM_API int32_t __cdecl bm_verify_execute(const bm_verify_options* options, bm_verify_result* result,
+    bm_progress_fn callback, void* user_data, bm_cancel_t cancel, bm_error* error);
+#endif
+
 /* 定时配置仅保存处理选项，不保存密码。时间为 UTC Unix 秒，0 表示按周期对齐。
    max_count 和 max_age_days 为零表示对应限制关闭。 */
 typedef struct bm_schedule_config {
