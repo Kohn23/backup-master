@@ -16,6 +16,7 @@ struct BackupOptions {
 struct BackupResult {
     std::string archivePath;
     uint64_t entryCount{}, dataBytes{};
+    FileId identity{};
 };
 
 class BackupService {

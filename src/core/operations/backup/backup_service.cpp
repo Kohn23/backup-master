@@ -94,7 +94,7 @@ BackupResult BackupService::backup(const BackupOptions& input, ProgressReporter&
     auto bytes = detail::writeEntries(entries, *writer, progress, cancel);
     writer->finish(cancel);
     cancel.check();
-    return {temp.commit(options), entries.size(), bytes};
+    return {temp.commit(options), entries.size(), bytes, temp.id};
 }
 
 } // namespace bm
