@@ -62,11 +62,25 @@ enum bm_overwrite_policy {
     BM_OVERWRITE_UNIQUE = 0, BM_OVERWRITE_REPLACE = 1, BM_OVERWRITE_FAIL = 2
 };
 
+enum bm_compression { BM_NONE, BM_RLE, BM_HUFFMAN, BM_LZ77 };
+enum bm_metadata_mode { BM_METADATA_DEFAULT, BM_METADATA_NONE, BM_METADATA_STRICT };
+
+/* 字段名与 CLI 同名，省略 --。时间使用 UTC YYYY-MM-DD 或 YYYY-MM-DDThh:mm:ss。
+   路径相对源目录，类型为 file/dir/symlink/hardlink/pipe/device/socket。 */
+typedef struct bm_filter {
+    const char* key;
+    const char* value;
+} bm_filter;
+
 typedef struct bm_backup_options {
     uint32_t struct_size;
     const char* source_root;
     const char* archive_path;
     int32_t overwrite; /* 缺省 BM_OVERWRITE_UNIQUE */
+    const char* password; /* NULL 表示不加密，非空密码由调用方保管并清零 */
+    int32_t compression;
+    uint32_t filter_count;
+    const bm_filter* filters;
 } bm_backup_options;
 
 typedef struct bm_backup_result {
@@ -80,6 +94,8 @@ typedef struct bm_restore_options {
     uint32_t struct_size;
     const char* archive_path;
     const char* dest_dir;
+    const char* password;
+    int32_t metadata_mode;
 } bm_restore_options;
 
 typedef struct bm_residual_item {
@@ -99,6 +115,7 @@ typedef struct bm_restore_result {
     uint64_t directory_count;
     uint64_t link_count;
     bm_rollback_report* rollback;
+    bm_rollback_report* warnings; /* 元数据警告，使用 bm_free 整体释放 */
 } bm_restore_result;
 
 /* 同步调用。options、result 必填，先清零并设置 struct_size。输入与回调上下文保持至返回。

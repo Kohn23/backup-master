@@ -68,7 +68,7 @@ private:
 
 void RestoreService::writeEntries(FileHandle& file, const RestoreOptions& options, const RestorePlan& plan,
                                   ProgressReporter& progress, const CancelToken& cancel, RestoreGuard& guard) {
-    auto reader = archives.createReader(file, {}, options.archivePath);
+    auto reader = archives.createReader(file, options.password, options.archivePath);
     std::vector<char> buffer(65536);
     uint64_t done = 0;
     auto applyMetadata = [&](const ArchiveEntry& entry) {
@@ -128,7 +128,8 @@ RestoreResult RestoreService::restore(const RestoreOptions& input, ProgressRepor
     warnings.clear();
     progress.reportPhase(Phase::VALIDATE);
     cancel.check();
-    RestoreOptions options{disk.absolutePath(input.archivePath), disk.absolutePath(input.destDir), input.metadata};
+    RestoreOptions options{disk.absolutePath(input.archivePath), disk.absolutePath(input.destDir),
+                           input.metadata, input.password};
     PathValidator::checkPathConflicts(options.destDir);
     auto file = disk.openRead(options.archivePath);
     auto plan = preparePlan(file, options, progress, cancel);

@@ -1,4 +1,5 @@
 #include "adapter.h"
+#include "filters.h"
 #include "core/operations/backup/backup_service.h"
 #include "core/operations/restore/restore_service.h"
 
@@ -25,8 +26,9 @@ const char* path(const Options* input, size_t offset) {
     return value;
 }
 
-void exportReport(const RollbackReport& report, bm_restore_result* result) {
-    if (report.empty() || !hasField(result, offsetof(bm_restore_result, rollback),
+void exportReport(const RollbackReport& report, bm_restore_result* result,
+                  size_t offset) {
+    if (report.empty() || !hasField(result, offset,
                                      sizeof(bm_rollback_report*))) return;
     size_t bytes = sizeof(bm_rollback_report) + report.size() * sizeof(bm_residual_item);
     for (auto& item : report) bytes += item.path.size() + item.reason.size() + 2;
@@ -46,7 +48,7 @@ void exportReport(const RollbackReport& report, bm_restore_result* result) {
     for (auto& item : report) {
         new (items++) bm_residual_item{copy(item.path), copy(item.reason)};
     }
-    result->rollback = out;
+    writeField(result, offset, out);
     block.release();
 }
 
@@ -73,8 +75,20 @@ int32_t __cdecl bm_backup_execute(const bm_backup_options* options, bm_backup_re
         auto block = wantsPath ? allocateResult(capacity) : ResultBlock(nullptr, &bm_free);
         CancelToken local;
         auto progress = makeProgress(callback, userData);
-        auto saved = CoreRuntime::instance().backups.backup({source, target, OverwritePolicy(policy)},
-                                                            progress, cancel ? cancel->token : local);
+        BackupOptions input{source, target, OverwritePolicy(policy)};
+        auto password = readField<const char*>(options, offsetof(bm_backup_options, password), nullptr);
+        auto algo = readField<int32_t>(options, offsetof(bm_backup_options, compression), 0);
+        if (algo < BM_NONE || algo > BM_LZ77 || (password && !*password)) {
+            throw Error(ErrorCode::INVALID_ARG, "压缩算法无效或密码为空");
+        }
+        input.archive.compression = CompressionAlgo(algo);
+        if (password) {
+            input.archive.cipher = CipherAlgo::AES_256_CBC;
+            input.archive.password = password;
+        }
+        input.filter = parseFilters(readField<const bm_filter*>(options, offsetof(bm_backup_options, filters), nullptr),
+                                    readField<uint32_t>(options, offsetof(bm_backup_options, filter_count), 0));
+        auto saved = CoreRuntime::instance().backups.backup(input, progress, cancel ? cancel->token : local);
         if (wantsPath) {
             appendUtf8(static_cast<char*>(block.get()), capacity, saved.archivePath);
             result->archive_path = static_cast<char*>(block.release());
@@ -98,13 +112,18 @@ int32_t __cdecl bm_restore_execute(const bm_restore_options* options, bm_restore
         auto progress = makeProgress(callback, userData);
         RestoreService service(CoreRuntime::instance().archives);
         try {
-            auto restored = service.restore({archive, dest}, progress, cancel ? cancel->token : local);
+            auto password = readField<const char*>(options, offsetof(bm_restore_options, password), nullptr);
+            auto mode = readField<int32_t>(options, offsetof(bm_restore_options, metadata_mode), 0);
+            if (mode < 0 || mode > BM_METADATA_STRICT) throw Error(ErrorCode::INVALID_ARG, "元数据模式无效");
+            RestoreOptions input{archive, dest, MetadataMode(mode), password ? password : ""};
+            auto restored = service.restore(input, progress, cancel ? cancel->token : local);
+            exportReport(restored.warnings, result, offsetof(bm_restore_result, warnings));
             writeField(result, offsetof(bm_restore_result, file_count), restored.files);
             writeField(result, offsetof(bm_restore_result, directory_count), restored.directories);
             writeField(result, offsetof(bm_restore_result, link_count), restored.links);
         } catch (...) {
             // 报告分配失败也不能覆盖触发回滚的原始异常。
-            try { exportReport(service.rollbackReport(), result); } catch (...) {}
+            try { exportReport(service.rollbackReport(), result, offsetof(bm_restore_result, rollback)); } catch (...) {}
             throw;
         }
     });

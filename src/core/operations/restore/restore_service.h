@@ -10,6 +10,7 @@ namespace bm {
 struct RestoreOptions {
     std::string archivePath, destDir;
     MetadataMode metadata = MetadataMode::BEST_EFFORT;
+    std::string_view password{};
 };
 
 struct RestorePlan {

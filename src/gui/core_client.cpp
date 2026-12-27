@@ -1,5 +1,11 @@
 #include "core_client.h"
 #include <memory>
+#include <windows.h>
+
+void TaskOptions::clearPassword() noexcept {
+    if (!password.isEmpty()) SecureZeroMemory(password.data(), size_t(password.size()));
+    password.clear();
+}
 
 CoreClient::~CoreClient() {
     if (worker) {
@@ -24,15 +30,15 @@ void CoreClient::onProgress(const bm_progress* info, void* context) {
     }
 }
 
-void CoreClient::runBackup(QString sourceRoot, QString archivePath, int policy) {
-    start(true, sourceRoot, archivePath, policy);
+void CoreClient::runBackup(QString sourceRoot, QString archivePath, OptionsPtr options) {
+    start(true, sourceRoot, archivePath, options);
 }
 
-void CoreClient::runRestore(QString archivePath, QString destDir) {
-    start(false, archivePath, destDir, 0);
+void CoreClient::runRestore(QString archivePath, QString destDir, OptionsPtr options) {
+    start(false, archivePath, destDir, options);
 }
 
-void CoreClient::start(bool backup, QString first, QString second, int policy) {
+void CoreClient::start(bool backup, QString first, QString second, OptionsPtr settings) {
     if (busy()) return;
     token = bm_cancel_create();
     if (!token) {
@@ -44,11 +50,17 @@ void CoreClient::start(bool backup, QString first, QString second, int policy) {
         QString message, archive;
     };
     auto result = std::make_shared<Result>();
-    worker = QThread::create([this, backup, a = first.toUtf8(), b = second.toUtf8(), policy, result] {
+    worker = QThread::create([this, backup, a = first.toUtf8(), b = second.toUtf8(), settings, result] {
         bm_error error{};
         try {
             if (backup) {
-                bm_backup_options options{sizeof(options), a.constData(), b.constData(), policy};
+                bm_backup_options options{sizeof(options), a.constData(), b.constData(), settings->policy};
+                std::vector<bm_filter> filters;
+                for (auto& pair : settings->filters) filters.push_back({pair.first.constData(), pair.second.constData()});
+                options.filters = filters.data();
+                options.filter_count = uint32_t(filters.size());
+                options.compression = settings->compression;
+                if (!settings->password.isEmpty()) options.password = settings->password.constData();
                 bm_backup_result saved{};
                 saved.struct_size = sizeof(saved);
                 result->code = bm_backup_execute(&options, &saved, onProgress, this, token, &error);
@@ -60,6 +72,8 @@ void CoreClient::start(bool backup, QString first, QString second, int policy) {
                 }
             } else {
                 bm_restore_options options{sizeof(options), a.constData(), b.constData()};
+                options.metadata_mode = settings->metadata;
+                if (!settings->password.isEmpty()) options.password = settings->password.constData();
                 bm_restore_result restored{};
                 restored.struct_size = sizeof(restored);
                 result->code = bm_restore_execute(&options, &restored, onProgress, this, token, &error);
@@ -67,6 +81,14 @@ void CoreClient::start(bool backup, QString first, QString second, int policy) {
                 if (!result->code) {
                     result->message = QString("还原成功，共 %1 个文件、%2 个目录。\n%3")
                         .arg(restored.file_count).arg(restored.directory_count).arg(QString::fromUtf8(b));
+                }
+                std::unique_ptr<void, decltype(&bm_free)> warnings(restored.warnings, bm_free);
+                if (restored.warnings) {
+                    for (uint64_t i = 0; i < restored.warnings->count; ++i) {
+                        auto& item = restored.warnings->items[i];
+                        result->message += QString("\n元数据警告 %1：%2").arg(QString::fromUtf8(item.path),
+                                                                          QString::fromUtf8(item.reason));
+                    }
                 }
                 if (restored.rollback) {
                     for (uint64_t i = 0; i < restored.rollback->count; ++i) {
@@ -86,6 +108,7 @@ void CoreClient::start(bool backup, QString first, QString second, int policy) {
             result->code = BM_ERR_INTERNAL;
             result->message = "无法显示任务结果，请检查目标目录。";
         }
+        settings->clearPassword();
     });
     connect(worker, &QThread::finished, this, [this, result] {
         worker->wait();

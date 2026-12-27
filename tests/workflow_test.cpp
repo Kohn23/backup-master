@@ -33,6 +33,7 @@ protected:
         bm_cancel_destroy(token);
         bm_free(saved.archive_path);
         bm_free(restored.rollback);
+        bm_free(restored.warnings);
         FileFixture::TearDown();
     }
 };
@@ -98,6 +99,25 @@ TEST_F(Workflow, CancelAndResidualReport) {
     EXPECT_EQ(fs.absolutePath(restored.rollback->items[0].path), fs.absolutePath(dest + "/a"));
     EXPECT_NE(*restored.rollback->items[0].reason, 0);
     EXPECT_EQ(fs.enumerate(dest), std::vector<std::string>{"a"});
+}
+
+TEST_F(Workflow, ExtendedOptionsAndPassword) {
+    bm_filter filters[]{{"name", "b"}, {"type", "file"}, {"after", "2000-01-01"}, {"min-size", "140000"}};
+    backup.filters = filters;
+    backup.filter_count = 4;
+    backup.compression = BM_HUFFMAN;
+    backup.password = "一次性测试";
+    ASSERT_EQ(bm_backup_execute(&backup, &saved, nullptr, nullptr, token, &error), BM_OK) << error.message;
+    EXPECT_EQ(saved.entry_count, 1u);
+    EXPECT_LT(fs.fileInfo(archive).size, 140000u);
+    restore.password = "错误";
+    EXPECT_EQ(bm_restore_execute(&restore, &restored, nullptr, nullptr, token, &error), BM_ERR_PASSWORD);
+    EXPECT_FALSE(fs.exists(dest));
+    restore.metadata_mode = BM_METADATA_NONE;
+    restore.password = backup.password;
+    ASSERT_EQ(bm_restore_execute(&restore, &restored, nullptr, nullptr, token, &error), BM_OK) << error.message;
+    EXPECT_EQ(get(src + "/b"), get(dest + "/b"));
+    EXPECT_FALSE(fs.exists(dest + "/a"));
 }
 
 } // namespace bm::test

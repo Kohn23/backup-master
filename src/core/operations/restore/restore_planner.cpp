@@ -85,7 +85,7 @@ RestorePlan RestorePlanner::buildPlan(std::vector<ArchiveEntry> entries) const {
 
 RestorePlan RestoreService::preparePlan(FileHandle& file, const RestoreOptions& options,
                                         ProgressReporter& progress, const CancelToken& cancel) const {
-    auto reader = archives.createReader(file, {}, options.archivePath);
+    auto reader = archives.createReader(file, options.password, options.archivePath);
     std::vector<ArchiveEntry> entries;
     reader->scan(progress, cancel, [&](const ArchiveEntry& e, uint64_t index) {
         if (entries.size() != index) throw Error(ErrorCode::FORMAT, "归档序号不一致", e.path);

@@ -10,6 +10,7 @@ struct BackupOptions {
     std::string sourceRoot, archivePath;
     OverwritePolicy overwrite = OverwritePolicy::UNIQUE;
     FilterCriteria filter{};
+    ArchiveOptions archive{};
 };
 
 struct BackupResult {

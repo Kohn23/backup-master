@@ -1,5 +1,7 @@
 #include <backup/core.h>
 #include <windows.h>
+#include <vector>
+#include "password.h"
 #include <filesystem>
 #include <iostream>
 #include <map>
@@ -58,6 +60,10 @@ public:
             std::cout << "用法：backup-master help | version\n"
                       << "backup-master backup --source <目录> --archive <文件> [--overwrite unique|replace|fail]\n"
                       << "backup-master restore --archive <文件> --dest <新目录或空目录>\n"
+                      << "备份可选 --compress none|rle|huffman|lz77，以及可重复的筛选参数\n"
+                      << "--include-path --exclude-path --name --type file|dir|symlink|hardlink|pipe|device|socket\n"
+                      << "--after --before (UTC YYYY-MM-DD 或 YYYY-MM-DDThh:mm:ss) --min-size --max-size --owner\n"
+                      << "还原可选 --metadata none|best-effort|strict。加密或解密请用 --password-stdin。\n"
                       << "默认生成唯一文件名，按 Ctrl+C 取消。\n";
             return 0;
         }
@@ -66,18 +72,34 @@ public:
             return 0;
         }
         bool backup = command == L"backup";
-        if ((!backup && command != L"restore") || argc % 2) return usage();
+        if (!backup && command != L"restore") return usage();
         std::map<std::wstring, std::string> args;
-        for (int i = 2; i < argc; i += 2) {
+        std::vector<std::pair<std::string, std::string>> fields;
+        bool encrypted = false;
+        for (int i = 2; i < argc; ++i) {
             std::wstring key(argv[i]);
-            if (key != L"--archive" && (backup ? key != L"--source" && key != L"--overwrite" &&
-                key != L"--compress" : key != L"--dest" && key != L"--metadata")) return usage();
-            auto value = std::filesystem::path(argv[i + 1]).u8string();
-            if (value.empty() || value.rfind("--", 0) == 0 || !args.emplace(key, value).second) return usage();
+            if (key == L"--password-stdin" && !encrypted) {
+                encrypted = true;
+                continue;
+            }
+            if (++i == argc || key.rfind(L"--", 0)) return usage();
+            auto value = std::filesystem::path(argv[i]).u8string();
+            if (value.empty() || value.rfind("--", 0) == 0) return usage();
+            if (key == L"--archive" || (backup ? key == L"--source" || key == L"--overwrite" ||
+                key == L"--compress" : key == L"--dest" || key == L"--metadata")) {
+                if (!args.emplace(key, value).second) return usage();
+            } else if (backup) fields.emplace_back(std::filesystem::path(key.substr(2)).u8string(), value);
+            else return usage();
         }
         if (!args.count(L"--archive") || !args.count(backup ? L"--source" : L"--dest")) return usage();
-        if ((args.count(L"--compress") && args[L"--compress"] != "none") ||
-            (args.count(L"--metadata") && args[L"--metadata"] != "none")) return usage();
+        Password password;
+        if (encrypted) {
+            try { password.readPasswordStdin(); }
+            catch (...) {
+                std::cerr << "请从标准输入提供非空密码。\n";
+                return 2;
+            }
+        }
         auto archive = args[L"--archive"].c_str();
         bm_error error{};
         ConsoleCancel cancel;
@@ -95,6 +117,15 @@ public:
                 else if (value != "unique") return usage();
             }
             bm_backup_options options{sizeof(options), args[L"--source"].c_str(), archive, policy};
+            std::map<std::string, int> algorithms{{"", BM_NONE}, {"none", BM_NONE}, {"rle", BM_RLE},
+                                                  {"huffman", BM_HUFFMAN}, {"lz77", BM_LZ77}};
+            if (!algorithms.count(args[L"--compress"])) return usage();
+            std::vector<bm_filter> filters;
+            for (auto& field : fields) filters.push_back({field.first.c_str(), field.second.c_str()});
+            options.filters = filters.data();
+            options.filter_count = uint32_t(filters.size());
+            options.compression = algorithms.at(args[L"--compress"]);
+            options.password = password.get();
             bm_backup_result result{};
             result.struct_size = sizeof(result);
             code = bm_backup_execute(&options, &result, progress, nullptr, active, &error);
@@ -102,11 +133,23 @@ public:
             bm_free(result.archive_path);
         } else {
             bm_restore_options options{sizeof(options), archive, args[L"--dest"].c_str()};
+            std::map<std::string, int> modes{{"", BM_METADATA_DEFAULT}, {"none", BM_METADATA_NONE},
+                {"strict", BM_METADATA_STRICT}, {"best-effort", BM_METADATA_DEFAULT}};
+            if (!modes.count(args[L"--metadata"])) return usage();
+            options.metadata_mode = modes.at(args[L"--metadata"]);
+            options.password = password.get();
             bm_restore_result result{};
             result.struct_size = sizeof(result);
             code = bm_restore_execute(&options, &result, progress, nullptr, active, &error);
             if (!code) std::cout << "还原成功，共 " << result.file_count << " 个文件，"
                                 << result.directory_count << " 个目录。\n";
+            if (result.warnings) {
+                for (uint64_t i = 0; i < result.warnings->count; ++i) {
+                    auto& item = result.warnings->items[i];
+                    std::cerr << "元数据警告 " << item.path << "：" << item.reason << '\n';
+                }
+                bm_free(result.warnings);
+            }
             if (result.rollback) {
                 for (uint64_t i = 0; i < result.rollback->count; ++i) {
                     auto& item = result.rollback->items[i];

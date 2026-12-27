@@ -1,6 +1,8 @@
 #include "file_fixture.h"
 #include "gui/main_window.h"
 #include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPlainTextEdit>
@@ -62,6 +64,22 @@ TEST_F(FileFixture, GuiRoundTripProgressAndCancel) {
     ASSERT_TRUE(wait());
     EXPECT_TRUE(result->toPlainText().contains("取消"));
     EXPECT_FALSE(fs.exists(root + "/cancel.bkm"));
+    window.findChild<QComboBox*>("compression")->setCurrentIndex(BM_LZ77);
+    window.findChild<QCheckBox*>("encrypt")->click();
+    field("password")->setText("测试口令");
+    field("confirm")->setText("测试口令");
+    field("output")->setText(base + "/encrypted.bkm");
+    button("backup")->click();
+    ASSERT_TRUE(wait());
+    ASSERT_TRUE(result->toPlainText().contains("备份成功")) << result->toPlainText().toStdString();
+    EXPECT_TRUE(field("password")->text().isEmpty());
+    nav->setCurrentRow(1);
+    field("dest")->setText(base + "/encrypted");
+    field("decrypt")->setText("测试口令");
+    button("restore")->click();
+    ASSERT_TRUE(wait());
+    EXPECT_TRUE(field("decrypt")->text().isEmpty());
+    EXPECT_EQ(get(root + "/encrypted/data"), get(src + "/data"));
 }
 
 } // namespace bm::test

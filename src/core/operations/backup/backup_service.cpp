@@ -90,7 +90,7 @@ BackupResult BackupService::backup(const BackupOptions& input, ProgressReporter&
     }
 
     TemporaryArchive temp(disk, parent);
-    auto writer = archives.createWriter(std::move(temp.file), {}, temp.path);
+    auto writer = archives.createWriter(std::move(temp.file), options.archive, temp.path);
     auto bytes = detail::writeEntries(entries, *writer, progress, cancel);
     writer->finish(cancel);
     cancel.check();

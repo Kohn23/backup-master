@@ -17,8 +17,13 @@ TEST_F(FileFixture, CliRoundTripAndExitCodes) {
     auto run = [&](QStringList args, int expected) {
         QProcess process;
         process.start(QString::fromStdWString(cli.wstring()), args);
+        if (args.contains("--password-stdin")) {
+            process.write("secret-123\n");
+            process.closeWriteChannel();
+        }
         ASSERT_TRUE(process.waitForFinished(10000));
         auto errors = process.readAllStandardError();
+        EXPECT_FALSE(errors.contains("secret-123"));
         EXPECT_EQ(process.exitCode(), expected) << errors.constData();
         if (!expected) {
             EXPECT_TRUE(errors.contains("100%"));
@@ -34,6 +39,12 @@ TEST_F(FileFixture, CliRoundTripAndExitCodes) {
     run({"restore", "--archive", archive, "--dest", base + "/out"}, 0);
     EXPECT_EQ(get(root + "/out/a"), get(src + "/a"));
     EXPECT_EQ(fs.enumerate(root + "/out"), fs.enumerate(src));
+    run({"backup", "--source", base + "/数据", "--archive", archive, "--overwrite", "replace",
+         "--name", "a", "--compress", "rle", "--password-stdin"}, 0);
+    run({"restore", "--archive", archive, "--dest", base + "/private", "--password-stdin",
+         "--metadata", "none"}, 0);
+    EXPECT_EQ(fs.enumerate(root + "/private"), std::vector<std::string>{"a"});
+    EXPECT_EQ(get(root + "/private/a"), get(src + "/a"));
 }
 
 } // namespace bm::test
