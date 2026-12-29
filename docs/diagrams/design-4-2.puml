@@ -56,6 +56,7 @@ break [路径或引用无效]
  R -->> A : 拒绝还原，目标目录未修改
 end
 P -->> R : RestorePlan
+R -> R : 按顶层布局检查冲突并准备空解包目录
 R -> R : 重置同一句柄，创建恢复读取器
 R -> G : [创建目录后] trackCreated()
 loop [第二遍 · 按归档顺序恢复]
@@ -66,8 +67,9 @@ end
 R -> D : finish()
 alt [校验、链接与元数据处理成功]
  R -> R : 创建并登记链接，恢复目录元数据
+ R -> R : [单对象] 复查后无覆盖移入还原位置
  R -> G : commit()
- R -->> A : 恢复统计与警告
+ R -->> A : 实际路径、恢复统计与警告
 else 写入阶段失败或取消
  R -> G : rollback()
  G -->> R : RollbackReport
