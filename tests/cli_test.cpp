@@ -37,14 +37,14 @@ TEST_F(FileFixture, CliRoundTripAndExitCodes) {
     run({"backup", "--source", base + "/数据", "--archive", archive}, 0);
     run({"backup", "--source", base + "/数据", "--archive", archive, "--overwrite", "fail"}, 1);
     run({"restore", "--archive", archive, "--dest", base + "/out"}, 0);
-    EXPECT_EQ(get(root + "/out/a"), get(src + "/a"));
-    EXPECT_EQ(fs.enumerate(root + "/out"), fs.enumerate(src));
+    EXPECT_EQ(get(root + "/out/数据/a"), get(src + "/a"));
+    EXPECT_EQ(fs.enumerate(root + "/out/数据"), fs.enumerate(src));
     run({"backup", "--source", base + "/数据", "--archive", archive, "--overwrite", "replace",
          "--name", "a", "--compress", "rle", "--password-stdin"}, 0);
     run({"restore", "--archive", archive, "--dest", base + "/private", "--password-stdin",
          "--metadata", "none"}, 0);
-    EXPECT_EQ(fs.enumerate(root + "/private"), std::vector<std::string>{"a"});
-    EXPECT_EQ(get(root + "/private/a"), get(src + "/a"));
+    EXPECT_EQ(fs.enumerate(root + "/private/数据"), std::vector<std::string>{"a"});
+    EXPECT_EQ(get(root + "/private/数据/a"), get(src + "/a"));
 #ifndef BM_DISABLE_VERIFY
     run({"verify", "--archive", archive, "--dest", base}, 2);
     run({"verify", "--archive", archive}, 1);

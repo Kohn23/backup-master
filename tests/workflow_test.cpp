@@ -48,14 +48,14 @@ TEST_F(Workflow, RoundTripAndBusy) {
         EXPECT_EQ(bm_backup_execute(&self->backup, &other, nullptr, nullptr, nullptr, nullptr), BM_ERR_BUSY);
     };
     ASSERT_EQ(bm_backup_execute(&backup, &saved, callback, this, token, &error), BM_OK) << error.message;
-    EXPECT_EQ(saved.entry_count, 3u);
+    EXPECT_EQ(saved.entry_count, 4u);
     EXPECT_EQ(saved.data_bytes, 140003u);
     ASSERT_STREQ(saved.archive_path, fs.absolutePath(archive).c_str());
     ASSERT_EQ(bm_restore_execute(&restore, &restored, nullptr, nullptr, token, &error), BM_OK) << error.message;
     EXPECT_EQ(restored.file_count, 2u);
-    EXPECT_EQ(restored.directory_count, 1u);
-    EXPECT_EQ(fs.enumerate(dest), fs.enumerate(src));
-    for (auto file : {"/a", "/b"}) EXPECT_EQ(get(src + file), get(dest + file));
+    EXPECT_EQ(restored.directory_count, 2u);
+    EXPECT_EQ(fs.enumerate(dest + "/源"), fs.enumerate(src));
+    for (auto file : {"/a", "/b"}) EXPECT_EQ(get(src + file), get(dest + "/源" + file));
     EXPECT_EQ(bm_restore_execute(&restore, &restored, nullptr, nullptr, token, &error), BM_ERR_CONFLICT);
 }
 
@@ -89,16 +89,17 @@ TEST_F(Workflow, CancelAndResidualReport) {
     auto callback = [](const bm_progress* info, void* data) {
         auto& s = *static_cast<State*>(data);
         if (info->phase == 3 && info->processed_bytes == 140003 && !s.busy) {
-            s.busy = s.self->fs.openRead(s.self->dest + "/a");
+            s.busy = s.self->fs.openRead(s.self->dest + "/" + s.self->fs.enumerate(s.self->dest).at(0) + "/源/a");
             bm_cancel_request(s.self->token);
         }
     };
     ASSERT_EQ(bm_restore_execute(&restore, &restored, callback, &state, token, &error), BM_ERR_CANCELLED);
     ASSERT_NE(restored.rollback, nullptr);
-    ASSERT_EQ(restored.rollback->count, 1u);
-    EXPECT_EQ(fs.absolutePath(restored.rollback->items[0].path), fs.absolutePath(dest + "/a"));
+    ASSERT_EQ(restored.rollback->count, 3u);
+    auto staged = dest + "/" + fs.enumerate(dest).at(0) + "/源";
+    EXPECT_EQ(fs.absolutePath(restored.rollback->items[0].path), fs.absolutePath(staged + "/a"));
     EXPECT_NE(*restored.rollback->items[0].reason, 0);
-    EXPECT_EQ(fs.enumerate(dest), std::vector<std::string>{"a"});
+    EXPECT_EQ(fs.enumerate(staged), std::vector<std::string>{"a"});
 }
 
 TEST_F(Workflow, ExtendedOptionsAndPassword) {
@@ -108,7 +109,7 @@ TEST_F(Workflow, ExtendedOptionsAndPassword) {
     backup.compression = BM_HUFFMAN;
     backup.password = "一次性测试";
     ASSERT_EQ(bm_backup_execute(&backup, &saved, nullptr, nullptr, token, &error), BM_OK) << error.message;
-    EXPECT_EQ(saved.entry_count, 1u);
+    EXPECT_EQ(saved.entry_count, 2u);
     EXPECT_LT(fs.fileInfo(archive).size, 140000u);
     restore.password = "错误";
     EXPECT_EQ(bm_restore_execute(&restore, &restored, nullptr, nullptr, token, &error), BM_ERR_PASSWORD);
@@ -116,8 +117,8 @@ TEST_F(Workflow, ExtendedOptionsAndPassword) {
     restore.metadata_mode = BM_METADATA_NONE;
     restore.password = backup.password;
     ASSERT_EQ(bm_restore_execute(&restore, &restored, nullptr, nullptr, token, &error), BM_OK) << error.message;
-    EXPECT_EQ(get(src + "/b"), get(dest + "/b"));
-    EXPECT_FALSE(fs.exists(dest + "/a"));
+    EXPECT_EQ(get(src + "/b"), get(dest + "/源/b"));
+    EXPECT_FALSE(fs.exists(dest + "/源/a"));
 }
 
 TEST_F(Workflow, InterruptedReplacementAndRecovery) {
@@ -151,8 +152,8 @@ TEST_F(Workflow, InterruptedReplacementAndRecovery) {
     EXPECT_EQ(get(archive), bytes);
 #endif
     ASSERT_EQ(bm_restore_execute(&restore, &restored, nullptr, nullptr, nullptr, &error), BM_OK);
-    EXPECT_EQ(fs.enumerate(src), fs.enumerate(dest));
-    for (auto file : {"/a", "/b"}) EXPECT_EQ(get(src + file), get(dest + file));
+    EXPECT_EQ(fs.enumerate(src), fs.enumerate(dest + "/源"));
+    for (auto file : {"/a", "/b"}) EXPECT_EQ(get(src + file), get(dest + "/源" + file));
 }
 
 } // namespace bm::test

@@ -68,11 +68,11 @@ TEST_F(FileFixture, GuiRoundTripProgressAndCancel) {
     button("restore")->click();
     ASSERT_TRUE(wait());
     ASSERT_TRUE(result->toPlainText().contains("还原成功")) << result->toPlainText().toStdString();
-    EXPECT_EQ(fs.enumerate(root + "/目标"), fs.enumerate(src));
-    EXPECT_EQ(get(root + "/目标/data"), get(src + "/data"));
+    EXPECT_EQ(fs.enumerate(root + "/目标/源"), fs.enumerate(src));
+    EXPECT_EQ(get(root + "/目标/源/data"), get(src + "/data"));
     button("restore")->click();
     ASSERT_TRUE(wait());
-    EXPECT_TRUE(result->toPlainText().contains("空目录"));
+    EXPECT_TRUE(result->toPlainText().contains("冲突"));
     nav->setCurrentRow(0);
     field("output")->setText(base + "/cancel.bkm");
     button("backup")->click();
@@ -95,7 +95,7 @@ TEST_F(FileFixture, GuiRoundTripProgressAndCancel) {
     button("restore")->click();
     ASSERT_TRUE(wait());
     EXPECT_TRUE(field("decrypt")->text().isEmpty());
-    EXPECT_EQ(get(root + "/encrypted/data"), get(src + "/data"));
+    EXPECT_EQ(get(root + "/encrypted/源/data"), get(src + "/data"));
 #ifndef BM_DISABLE_VERIFY
     nav->setCurrentRow(4);
     field("verifyPassword")->setText("错误");

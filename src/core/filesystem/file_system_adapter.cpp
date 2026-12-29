@@ -311,6 +311,23 @@ void FileSystemAdapter::remove(const Path& path) const {
     }
 }
 
+void FileSystemAdapter::publish(const Path& path, FileId expected, const Path& target) const {
+    auto handle = openAttributes(path, DELETE | FILE_READ_ATTRIBUTES);
+    if (identity(handle.get(), path) != expected) {
+        throw Error(ErrorCode::CONFLICT, "解包对象已被替换", path);
+    }
+    auto name = nativePath(target);
+    auto bytes = DWORD(name.size() * sizeof(wchar_t));
+    std::vector<unsigned char> buffer(sizeof(FILE_RENAME_INFO) + bytes);
+    auto info = reinterpret_cast<FILE_RENAME_INFO*>(buffer.data());
+    info->ReplaceIfExists = FALSE;
+    info->FileNameLength = bytes;
+    memcpy(info->FileName, name.data(), bytes);
+    if (!SetFileInformationByHandle(handle.get(), FileRenameInfo, info, DWORD(buffer.size()))) {
+        fileError(target, "提交还原对象", GetLastError());
+    }
+}
+
 Path FileSystemAdapter::commitArchive(const Path& temp, const Path& target,
                                       OverwritePolicy policy) const {
     const auto source = nativePath(temp);

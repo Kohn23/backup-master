@@ -19,7 +19,8 @@ void RestorePlanner::detectCycles(const std::vector<size_t>& next) {
     }
 }
 
-void RestorePlanner::validateDependencies(const std::vector<ArchiveEntry>& entries) const {
+void RestorePlanner::validateDependencies(const RestorePlan& plan) const {
+    const auto& entries = plan.entries;
     std::map<std::wstring, size_t, WindowsLess> indices;
     PathValidator paths;
     for (size_t i = 0; i < entries.size(); ++i) {
@@ -28,6 +29,8 @@ void RestorePlanner::validateDependencies(const std::vector<ArchiveEntry>& entri
         indices.emplace(fs::u8path(e.path).make_preferred().wstring(), i);
     }
     auto base = fs::u8path(root).make_preferred().wstring();
+    auto boundary = plan.subject.empty() ? base :
+        (fs::u8path(root) / fs::u8path(plan.subject)).make_preferred().wstring();
     std::vector<size_t> next(entries.size(), entries.size());
     for (size_t i = 0; i < entries.size(); ++i) {
         auto& e = entries[i];
@@ -40,8 +43,8 @@ void RestorePlanner::validateDependencies(const std::vector<ArchiveEntry>& entri
             auto link = fs::u8path(root) / fs::u8path(e.path);
             auto absolute = (link.parent_path() / target).lexically_normal().make_preferred().wstring();
             while (!absolute.empty() && absolute.back() == L'\\') absolute.pop_back();
-            if (!PathValidator::within(base, absolute)) continue;
-            if (absolute.size() == base.size()) throw Error(ErrorCode::FORMAT, "链接引用根目录", e.path);
+            if (!PathValidator::within(boundary, absolute)) continue;
+            if (absolute.size() == boundary.size()) throw Error(ErrorCode::FORMAT, "链接引用根目录", e.path);
             key = absolute.substr(base.size() + 1);
         }
         auto it = indices.find(key);
@@ -56,6 +59,14 @@ void RestorePlanner::validateDependencies(const std::vector<ArchiveEntry>& entri
 RestorePlan RestorePlanner::orderEntries(std::vector<ArchiveEntry> entries) {
     RestorePlan plan;
     plan.entries = std::move(entries);
+    // 父目录必须先出现，因此首条目是顶层项。旧包可能包含多个顶层项。
+    if (!plan.entries.empty()) {
+        const auto& first = plan.entries.front();
+        if ((first.type == EntryType::DIRECTORY || first.type == EntryType::REGULAR) &&
+            std::none_of(plan.entries.begin() + 1, plan.entries.end(), [](const auto& item) {
+                return item.path.find('/') == std::string::npos;
+            })) plan.subject = first.path;
+    }
     for (size_t i = 0; i < plan.entries.size(); ++i) {
         auto& e = plan.entries[i];
         switch (e.type) {
@@ -79,8 +90,9 @@ RestorePlan RestorePlanner::orderEntries(std::vector<ArchiveEntry> entries) {
 }
 
 RestorePlan RestorePlanner::buildPlan(std::vector<ArchiveEntry> entries) const {
-    validateDependencies(entries);
-    return orderEntries(std::move(entries));
+    auto plan = orderEntries(std::move(entries));
+    validateDependencies(plan);
+    return plan;
 }
 
 RestorePlan RestoreService::preparePlan(FileHandle& file, const RestoreOptions& options,

@@ -2,7 +2,7 @@
 #include "user_lock.h"
 #include "core/archive/stream/file_stream.h"
 #include "core/common/path_validator.h"
-#include <openssl/rand.h>
+#include "core/common/uuid.h"
 #include <sstream>
 #include <iomanip>
 #include <set>
@@ -19,18 +19,7 @@ std::string applicationDirectory() {
     return (fs::path(path) / L"BackupMaster").u8string();
 }
 
-std::string newTaskId() {
-    unsigned char bytes[16]{};
-    if (RAND_bytes(bytes, 16) != 1) throw Error(ErrorCode::INTERNAL, "无法生成任务编号");
-    bytes[6] = (bytes[6] & 15) | 64;
-    bytes[8] = (bytes[8] & 63) | 128;
-    std::ostringstream text;
-    for (int i = 0; i < 16; ++i) {
-        if (i == 4 || i == 6 || i == 8 || i == 10) text << '-';
-        text << std::hex << std::setw(2) << std::setfill('0') << int(bytes[i]);
-    }
-    return text.str();
-}
+std::string newTaskId() { return newUuid(); }
 
 namespace {
 bool validId(const std::string& id) {

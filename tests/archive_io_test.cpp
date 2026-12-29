@@ -1,4 +1,5 @@
 #include "file_fixture.h"
+#include "core/operations/restore/restore_service.h"
 #include "core/archive/archive_factory.h"
 #include "core/archive/stream/file_stream.h"
 #include "core/codec/crypto/checksum.h"
@@ -98,6 +99,13 @@ TEST_F(ArchiveIO, RejectChangedSourceAndCancellation) {
     cancel.request();
     EXPECT_THROW(writer->finish(cancel), Error);
     fs.remove(root + "/out");
+}
+
+TEST_F(ArchiveIO, RestoreIndependentV1IntoOccupiedLocation) {
+    put(root + "/renamed.bkm", sample());
+    RestoreService(factory).restore({root + "/renamed.bkm", root}, progress, cancel);
+    EXPECT_EQ(get(root + "/x"), "abc");
+    EXPECT_EQ(get(root + "/renamed.bkm"), sample());
 }
 
 TEST_F(ArchiveIO, IndependentV1AndScanCancellation) {
