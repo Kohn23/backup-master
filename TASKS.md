@@ -362,6 +362,8 @@ ARC-01 定义扫描所需的统一条目类型，可在 BASE-01 完成后提前�
 
 **QA-04**　核对 27 个 FR 与测试映射、图 3 系列 69 个类型名及图 4 核心流程，修正 RealtimeSession 内部类型名。设计正文 bm_ 标识均见公开头，dumpbin 对照 18 个导出。重跑 scripts/check.ps1，双配置各 82/82，无跳过。核对范围不含像素级界面一致性。
 
-**QA-05**　运行 scripts/test-package.ps1 同内容脚本两次，最后一次基于 QA-04 构建。dumpbin 核对 Qt、OpenSSL 和 VC++ 运行库，限制 PATH 后 GUI 启动及 32 MiB 数据备份、验证、还原、SHA-256 比对通过。未在全新机器验证。
+**QA-05**　运行 scripts/package.ps1 同内容脚本两次，最后一次基于 QA-04 构建。dumpbin 核对 Qt、OpenSSL 和 VC++ 运行库，限制 PATH 后 GUI 启动及 32 MiB 数据备份、验证、还原、SHA-256 比对通过。未在全新机器验证。
 
 **QA-06**　docs/scripts/build-report.ps1 -Anonymous -Pdf -SkipDiagrams -OutputDir docs/report/export/review 通过。Word 同源导出各 70 页，逐段核验规范化文字、TC01～18 与章节，跨页的归档收尾单元格在第 34～35 页核对一致。抽查封面和第 66～70 页。正式封面待用户填写，需求第 5 章留空。未做全篇人工排版验收。
+
+**ENG-05、QA-05、QA-06 维护记录**　清理 14 个冗余占位文件，更新 README 导航与 CLI 示例。build.ps1 单独构建 Release 通过，check.ps1 双配置各 82/82，package.ps1 打包及 32 MiB 往返通过。报告脚本仅清除工作副本的页眉下边框，重新生成的匿名版 70 页均无横线。
