@@ -264,7 +264,7 @@ BM_API void bm_free(void* data);
 | --- | --- | --- | --- |
 | `BM_OK` | 0 | 成功 | 操作完成 |
 | `BM_ERR_INVALID_ARG` | 1 | 参数非法 | 必填路径为空、周期或保留策略非法、筛选条件格式错误 |
-| `BM_ERR_NOT_FOUND` | 2 | 目标不存在 | 源目录、归档、目标路径不存在 |
+| `BM_ERR_NOT_FOUND` | 2 | 目标不存在 | 备份源、归档、目标路径不存在 |
 | `BM_ERR_IO` | 3 | 读写或权限错误 | 无法读取文件、写入失败、磁盘空间不足、创建链接失败 |
 | `BM_ERR_FORMAT` | 4 | 归档格式错误 | 魔数错误、头部或条目头损坏、路径非法、尾随数据、引用缺失或循环 |
 | `BM_ERR_PASSWORD` | 5 | 密码错误或密文无法解密 | 解密填充校验失败、密码错误 |
@@ -550,7 +550,9 @@ LZ77 在单个分块内进行滑动窗口压缩，窗口不跨分块以便独立
 
 #### 2.5.6 还原路径校验与恢复顺序
 
-- 还原位置与解包目录分开。两版归档均按只读预检后的计划分类。恰有一个顶层普通文件或目录时，检查还原位置下的原名，拒绝同名文件、目录或链接。在该位置新建独立空目录 `.bkm-restore-<UUID>` 解包，完成元数据处理并检查取消后复查冲突，同卷重命名提交，禁止覆盖。失败回滚，提交后临时目录清理失败需报告。多个顶层项、无条目或单个顶层链接沿用新建或空目录规则，返回还原位置。不从归档名推断缺失的根名。
+- 两版归档均按只读预检后的计划分类。恰有一个顶层普通文件或目录时，检查还原位置下的原名，拒绝同名文件、目录或链接。在该位置新建独立空目录 `.bkm-restore-<UUID>` 解包，完成元数据处理并检查取消后复查冲突，同卷重命名提交，禁止覆盖。失败回滚，提交后临时目录清理失败需报告。
+- 多个顶层项、无条目或单个顶层链接沿用新建或空目录规则，返回还原位置。不从归档名推断缺失的根名。
+- 软链接保留原始目标文本，按最终还原路径解析，以单个顶层目录或旧布局的还原位置为内部引用边界。
 - 路径校验：逐条目按 2.4.3 规则校验相对路径；解析到目标目录后必须仍位于目标根目录内（按大小写不敏感比较与最终规范化路径判断）；拒绝重复路径、与已存在条目大小写冲突的路径以及任一父路径为符号链接/重解析点的组合。
 - 引用校验：硬链接目标必须存在于恢复计划中且类型为普通文件，目标缺失、类型不符或引用成环返回 `BM_ERR_FORMAT`；软链接目标若解析后位于恢复目标树内，则其目标条目必须存在于计划中且链接引用链不得成环，否则返回 `BM_ERR_FORMAT`；指向树外的绝对路径或相对路径按原样创建链接本身。
 - 恢复顺序分阶段执行：
@@ -887,17 +889,18 @@ BKM 将数据 CRC 放在条目头内。普通文件用同一只读句柄先分�
 | 服务入口 | 行为 |
 | --- | --- |
 | `VerifyService::verify(options, progress, cancel)` | 只读打开归档，调用 `scan(progress, cancel, null)`，将扫描统计与 `info()` 返回的格式信息组合为 `VerifyReport`。失败或取消时传递 `Error`，不生成成功报告 |
-| `RestoreService::restore(options, progress, cancel)` | 检查目标目录，协调预检与写入，成功返回含恢复数量和元数据警告的 `RestoreResult` |
-| `RestoreService::preparePlan(file, password, progress, cancel)` | 调用 `scan(progress, cancel, onEntry)` 收集条目描述和序号。整包预检成功后才调用 `RestorePlanner::buildPlan(entries)` |
+| `RestoreService::restore(options, progress, cancel)` | 检查目标目录，协调预检与写入，成功返回含实际路径、恢复数量和警告的 `RestoreResult` |
+| `RestoreService::preparePlan(file, options, progress, cancel)` | 调用 `scan(progress, cancel, onEntry)` 收集条目描述和序号。整包预检成功后才调用 `RestorePlanner::buildPlan(entries)` |
 | `RestoreService::writeEntries(file, password, plan, destDir, progress, cancel)` | 重用同一文件句柄重建读取器，按归档顺序读取并核对计划。第二遍收尾成功后才创建链接 |
 
-`RestorePlanner` 使用 `PathValidator` 检查路径和大小写冲突，通过 `validateDependencies` 与 `detectCycles` 检查引用。`orderEntries` 生成分阶段的 `RestorePlan`，普通文件保留原归档顺序，目录创建与目录元数据恢复采用相反的深度顺序，详见 2.5.6。
+`RestorePlanner` 使用 `PathValidator` 检查路径和大小写冲突，通过 `validateDependencies` 与 `detectCycles` 检查引用。`orderEntries` 生成分阶段的 `RestorePlan` 并将唯一顶层普通文件或目录名记入 `subject`，其他布局该字段为空，普通文件保留原归档顺序，目录创建与目录元数据恢复采用相反的深度顺序，详见 2.5.6。
 
 `RestoreGuard` 在首次创建目标对象前生效，失败或取消时由 `RestoreService` 显式回滚，将报告附加到原错误。析构仅在未提交且未显式回滚时执行兜底清理。
 
 | 操作 | 行为 |
 | --- | --- |
 | `trackCreated(path, type)` | 在成功创建文件、目录或链接后登记，供回滚使用 |
+| `publish(stageIndex, target)` | 释放子树目录锁，按文件标识核对对象，调用 `FileSystemAdapter::publish` 以句柄无覆盖重命名，成功后删除临时目录 |
 | `commit()` | 标记还原成功，清空记录，析构时不执行清理 |
 | `rollback()` | 逆序尝试删除每个登记对象，不抛异常，单项失败不打断后续清理。返回 `RollbackReport`，残留列表为空表示清理完成 |
 
@@ -990,7 +993,7 @@ BKM 将数据 CRC 放在条目头内。普通文件用同一只读句柄先分�
 3. `RestorePlanner` 检查路径和引用并生成恢复计划。`RestoreService` 启用 `RestoreGuard` 后才开始创建目录。
 4. 在同一句柄上回到归档起点，创建新的读取器。按原顺序核对序号、路径、类型和长度，分块恢复普通文件。第二遍 `finish` 成功后，按 2.5.6 的顺序创建链接和特殊文件。
 5. 文件元数据随对应文件恢复，目录元数据最后由深至浅应用。默认模式将失败项列为警告，严格模式触发回滚，不恢复模式跳过元数据操作。
-6. 全部完成后调用 `RestoreGuard::commit()`，返回统计和警告。写入期间失败或取消时调用 `rollback()`，逆序清理本次创建的内容。返回原始错误或取消结果，存在残留时一并展示回滚报告。
+6. 单对象调用 `RestoreGuard::publish` 提交，其他布局调用 `commit()`，返回实际路径、统计和警告。写入期间失败或取消时调用 `rollback()`，逆序清理本次创建的内容。返回原始错误或取消结果，存在残留时一并展示回滚报告。
 
 #### 4.1.3 场景：验证备份（UC-03）
 

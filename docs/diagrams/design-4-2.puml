@@ -67,8 +67,8 @@ end
 R -> D : finish()
 alt [校验、链接与元数据处理成功]
  R -> R : 创建并登记链接，恢复目录元数据
- R -> R : [单对象] 复查后无覆盖移入还原位置
- R -> G : commit()
+ R -> G : [单对象] publish(stageIndex, target)
+ R -> G : [其他布局] commit()
  R -->> A : 实际路径、恢复统计与警告
 else 写入阶段失败或取消
  R -> G : rollback()
