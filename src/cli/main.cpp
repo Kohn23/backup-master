@@ -61,12 +61,12 @@ public:
         if (command == L"schedule" || command == L"realtime") return runAutomation(argc, argv);
         if (argc == 2 && (command == L"help" || command == L"--help")) {
             std::cout << "用法：backup-master help | version\n"
-                      << "backup-master backup --source <目录> --archive <文件> [--overwrite unique|replace|fail]\n"
+                      << "backup-master backup --source <文件或目录> --archive <文件> [--overwrite unique|replace|fail]\n"
 #ifndef BM_DISABLE_VERIFY
                       << "backup-master verify --archive <文件> [--password-stdin]\n"
 #endif
-                      << "backup-master restore --archive <文件> --dest <新目录或空目录>\n"
-                      << "备份可选 --compress none|rle|huffman|lz77，以及可重复的筛选参数\n"
+                      << "backup-master restore --archive <文件> --dest <还原位置>（按原名还原，不覆盖同名对象）\n"
+                      << "备份可选 --compress none|rle|huffman|lz77，目录备份另可使用筛选参数\n"
                       << "--include-path --exclude-path --name --type file|dir|symlink|hardlink|pipe|device|socket\n"
                       << "--after --before (UTC YYYY-MM-DD 或 YYYY-MM-DDThh:mm:ss) --min-size --max-size --owner\n"
                       << "还原可选 --metadata none|best-effort|strict。加密或解密请用 --password-stdin。\n"
@@ -169,11 +169,12 @@ public:
             result.struct_size = sizeof(result);
             code = bm_restore_execute(&options, &result, progress, nullptr, active, &error);
             if (!code) std::cout << "还原成功，共 " << result.file_count << " 个文件，"
-                                << result.directory_count << " 个目录。\n";
+                                << result.directory_count << " 个目录。\n" << result.actual_path << '\n';
+            bm_free(result.actual_path);
             if (result.warnings) {
                 for (uint64_t i = 0; i < result.warnings->count; ++i) {
                     auto& item = result.warnings->items[i];
-                    std::cerr << "元数据警告 " << item.path << "：" << item.reason << '\n';
+                    std::cerr << "还原警告 " << item.path << "：" << item.reason << '\n';
                 }
                 bm_free(result.warnings);
             }

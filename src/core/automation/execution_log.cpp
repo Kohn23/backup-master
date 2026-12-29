@@ -26,6 +26,8 @@ ExecutionRecord runAutomatic(const ScheduleConfig& c, std::string_view password,
     try {
         if (c.encrypted && password.empty()) throw Error(ErrorCode::PASSWORD, "缺少会话密码");
         CancelToken cancel;
+        // 配置保存后源目录可能被替换，执行期间仍只接受普通目录。
+        auto sourceLock = FileSystemAdapter{}.lockDirectory(c.sourceRoot, FILE_LIST_DIRECTORY);
         BackupOptions options{c.sourceRoot, archiveName(c, std::time(nullptr)), c.overwrite, c.filter};
         options.archive.compression = c.compression;
         if (c.encrypted) {

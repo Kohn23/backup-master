@@ -74,7 +74,7 @@ typedef struct bm_filter {
 
 typedef struct bm_backup_options {
     uint32_t struct_size;
-    const char* source_root;
+    const char* source_root; /* 一个普通文件或目录，只有目录支持筛选 */
     const char* archive_path;
     int32_t overwrite; /* 缺省 BM_OVERWRITE_UNIQUE */
     const char* password; /* NULL 表示不加密，非空密码由调用方保管并清零 */
@@ -93,7 +93,7 @@ typedef struct bm_backup_result {
 typedef struct bm_restore_options {
     uint32_t struct_size;
     const char* archive_path;
-    const char* dest_dir;
+    const char* dest_dir; /* 还原位置，禁止覆盖同名对象 */
     const char* password;
     int32_t metadata_mode;
 } bm_restore_options;
@@ -115,11 +115,12 @@ typedef struct bm_restore_result {
     uint64_t directory_count;
     uint64_t link_count;
     bm_rollback_report* rollback;
-    bm_rollback_report* warnings; /* 元数据警告，使用 bm_free 整体释放 */
+    bm_rollback_report* warnings; /* 元数据或清理警告 */
+    char* actual_path; /* 成功时的实际路径，旧布局返回还原位置 */
 } bm_restore_result;
 
 /* 同步调用。options、result 必填，先清零并设置 struct_size。输入与回调上下文保持至返回。
-   回调、取消句柄和错误输出可为空。返回后对 archive_path、rollback 各调用一次 bm_free，
+   回调、取消句柄和错误输出可为空。返回后对 archive_path、actual_path、warnings、rollback 各调用一次 bm_free，
    包括失败时的非空报告。报告内的子项与字符串无需单独释放。 */
 BM_API int32_t __cdecl bm_backup_execute(const bm_backup_options* options, bm_backup_result* result,
     bm_progress_fn callback, void* user_data, bm_cancel_t cancel, bm_error* error);

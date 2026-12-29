@@ -1,6 +1,7 @@
 #include "file_fixture.h"
 #include "core/automation/backup_scheduler.h"
 #include <chrono>
+#include "core/operations/restore/restore_service.h"
 
 namespace bm::test {
 
@@ -51,6 +52,12 @@ TEST_F(FileFixture, SchedulerBusySecretStop) {
     ASSERT_TRUE(waitCode(ErrorCode::OK));
     scheduler.stop();
     EXPECT_FALSE(fs.enumerate(c.archiveDir).empty());
+    ProgressReporter progress;
+    CancelToken cancel;
+    auto dest = root + "/dest";
+    RestoreService(factory).restore({log.queryRecent().front().archive, dest, MetadataMode::NONE, "memory-only"},
+                                    progress, cancel);
+    EXPECT_EQ(get(dest + "/src/a"), "data");
     EXPECT_EQ(get(root + "/schedules.ini").find("memory-only"), std::string::npos);
     scheduler.start();
     EXPECT_TRUE(waitCode(ErrorCode::PASSWORD));

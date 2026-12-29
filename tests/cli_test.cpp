@@ -27,12 +27,17 @@ TEST_F(FileFixture, CliRoundTripAndExitCodes) {
         EXPECT_EQ(process.exitCode(), expected) << errors.constData();
         if (!expected) {
             EXPECT_TRUE(errors.contains("100%"));
-            EXPECT_TRUE(process.readAllStandardOutput().contains("成功"));
+            auto output = process.readAllStandardOutput();
+            EXPECT_TRUE(output.contains("成功"));
+            if (args.first() == "restore") EXPECT_TRUE(output.contains(root.c_str()));
         } else {
             EXPECT_FALSE(errors.isEmpty());
         }
     };
     run({"backup"}, 2);
+    run({"backup", "--source", base + "/数据/a", "--archive", base + "/single.bkm"}, 0);
+    run({"restore", "--archive", base + "/single.bkm", "--dest", base + "/out"}, 0);
+    EXPECT_EQ(get(root + "/out/a"), get(src + "/a"));
     run({"restore", "--archive", archive, "--dest", base + "/out"}, 1);
     run({"backup", "--source", base + "/数据", "--archive", archive}, 0);
     run({"backup", "--source", base + "/数据", "--archive", archive, "--overwrite", "fail"}, 1);

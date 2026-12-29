@@ -11,6 +11,7 @@
 #include <QDateTime>
 #include <QComboBox>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QFormLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -25,7 +26,7 @@
 
 namespace {
 
-enum class Selection { DIRECTORY, OPEN, SAVE };
+enum class Selection { DIRECTORY, OPEN, SAVE, SOURCE };
 
 QLineEdit* pathField(QFormLayout* form, QString label, QString hint, QString id, Selection mode) {
     auto row = new QHBoxLayout;
@@ -35,13 +36,26 @@ QLineEdit* pathField(QFormLayout* form, QString label, QString hint, QString id,
     field->setClearButtonEnabled(true);
     auto browse = new QPushButton("浏览…");
     row->addWidget(field);
+    if (mode == Selection::SOURCE) {
+        auto file = new QPushButton("文件…");
+        file->setObjectName("chooseFile");
+        browse->setText("文件夹…");
+        browse->setObjectName("chooseFolder");
+        row->addWidget(file);
+        QObject::connect(file, &QPushButton::clicked, field, [=] {
+            auto path = QFileDialog::getOpenFileName(field, "选择备份文件", field->text(), {},
+                                                     nullptr, QFileDialog::DontResolveSymlinks);
+            if (!path.isEmpty()) field->setText(QDir::toNativeSeparators(path));
+        });
+    }
     row->addWidget(browse);
     form->addRow(label, row);
     QObject::connect(browse, &QPushButton::clicked, field, [=] {
         QString path;
         const QString filter = "备份归档 (*.bkm)";
-        if (mode == Selection::DIRECTORY) {
-            path = QFileDialog::getExistingDirectory(field, label, field->text());
+        if (mode == Selection::DIRECTORY || mode == Selection::SOURCE) {
+            path = QFileDialog::getExistingDirectory(field, label, field->text(),
+                QFileDialog::ShowDirsOnly | QFileDialog::DontResolveSymlinks);
         } else if (mode == Selection::SAVE) {
             path = QFileDialog::getSaveFileName(field, label, field->text(), filter, nullptr,
                                                  QFileDialog::DontConfirmOverwrite);
@@ -159,9 +173,9 @@ public:
 class BackupPage final : public OperationPage {
 public:
     explicit BackupPage(std::function<void(QString, QString, OptionsPtr)> startBackup)
-        : OperationPage("创建备份", "将普通文件和空目录保存到一个 .bkm 归档。", "开始备份") {
-        auto source = pathField(form, "源目录", "选择待备份的文件夹", "source", Selection::DIRECTORY);
-        auto archive = pathField(form, "保存到", "选择源目录外的归档文件", "output", Selection::SAVE);
+        : OperationPage("创建备份", "选择单个文件或文件夹。备份会保留原名，文件夹可按条件筛选。", "开始备份") {
+        auto source = pathField(form, "备份源", "选择文件或文件夹", "source", Selection::SOURCE);
+        auto archive = pathField(form, "保存到", "选择归档保存路径", "output", Selection::SAVE);
         auto policy = new QComboBox;
         policy->addItems({"生成唯一文件名", "覆盖已有归档", "遇到同名文件时报错"});
         form->addRow("同名文件", policy);
@@ -171,6 +185,17 @@ public:
         auto row = new QHBoxLayout;
         row->addWidget(algorithms, 1);
         auto filter = new QPushButton("筛选…");
+        filter->setObjectName("backupFilter");
+        connect(source, &QLineEdit::textChanged, this, [=](const QString& path) {
+            QFileInfo info(path);
+            filter->setEnabled(!info.isFile());
+            if (!info.exists() || info.fileName().isEmpty()) return;
+            auto suggested = QDir::toNativeSeparators(info.dir().filePath(info.fileName() + ".bkm"));
+            if (archive->text().isEmpty() || archive->text() == archive->property("suggested").toString()) {
+                archive->setText(suggested);
+            }
+            archive->setProperty("suggested", suggested);
+        });
         auto dialog = new FilterDialog(this);
         connect(filter, &QPushButton::clicked, this, [=] {
             auto edits = dialog->findChildren<QLineEdit*>();
@@ -213,7 +238,7 @@ public:
             auto settings = std::make_shared<TaskOptions>();
             settings->policy = policy->currentIndex();
             settings->compression = algorithms->currentIndex();
-            dialog->collect(*settings);
+            if (filter->isEnabled()) dialog->collect(*settings);
             if (encrypt->isChecked()) {
                 if (password->text().isEmpty() || password->text() != confirm->text()) {
                     QMessageBox::warning(this, "密码无效", "请输入两次相同的非空密码。");
@@ -231,9 +256,9 @@ public:
 class RestorePage final : public OperationPage {
 public:
     explicit RestorePage(std::function<void(QString, QString, OptionsPtr)> startRestore)
-        : OperationPage("还原备份", "先校验整个归档，再将文件写入新目录或空目录。", "开始还原") {
+        : OperationPage("还原备份", "按原名还原，不覆盖同名文件或文件夹。多项旧归档需要新目录或空目录。", "开始还原") {
         archive = pathField(form, "归档文件", "选择 .bkm 文件", "input", Selection::OPEN);
-        auto dest = pathField(form, "目标目录", "选择空目录，或输入新目录路径", "dest", Selection::DIRECTORY);
+        auto dest = pathField(form, "还原位置", "选择存放还原对象的文件夹", "dest", Selection::DIRECTORY);
         start->setObjectName("restore");
         requirePaths(archive, dest);
         auto password = passwordBox("decrypt", "仅加密归档需要密码");

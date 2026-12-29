@@ -1,6 +1,6 @@
 # BackupMaster
 
-BackupMaster 是面向 Windows 10/11 x64 的文件备份与还原工具，可将目录保存为 `.bkm` 归档。图形界面和命令行共用 C++17 核心库。
+BackupMaster 是面向 Windows 10/11 x64 的文件备份与还原工具，可将单个文件或整个目录保存为 `.bkm` 归档。图形界面和命令行共用 C++17 核心库。
 
 [从源码构建](#构建) · [启动程序](#运行) · [命令行示例](#命令行) · [自动化测试](#自动化测试) · [生成发布包](#打包发布) · [查阅文档](#文档导航)
 
@@ -98,7 +98,7 @@ Set-Location .\build\v142\windows-msvc-release\Release
 
 #### 创建、验证和还原备份
 
-以下示例将 `D:\Data` 备份到 `D:\Archives`，再还原到 `D:\Restored`。请先按实际情况替换路径。源目录和归档目录应已存在，归档目录须位于源目录之外。还原目标须为新目录或空目录。
+以下示例将 `D:\Data` 备份到 `D:\Archives`，再还原为 `D:\Restored\Data`。请先按实际情况替换路径。源目录和归档目录应已存在，归档目录须位于源目录之外。还原位置可包含其他文件。若已存在同名文件或目录，还原会停止，不合并、不覆盖。旧归档包含多个顶层项、仅有链接或没有条目时，需要新目录或空目录。
 
 ```powershell
 # 使用 LZ77 压缩，遇到同名归档时停止
@@ -107,9 +107,11 @@ Set-Location .\build\v142\windows-msvc-release\Release
 # 只读验证归档
 .\backup-master.exe verify --archive 'D:\Archives\data.bkm'
 
-# 还原到指定目录
+# 还原到指定位置，保留 Data 目录本身
 .\backup-master.exe restore --archive 'D:\Archives\data.bkm' --dest 'D:\Restored'
 ```
+
+单文件备份可直接指定文件路径，例如 `.\backup-master.exe backup --source 'D:\Data\notes.txt' --archive 'D:\Archives\notes.bkm'`。还原到 `D:\Restored` 时会生成 `D:\Restored\notes.txt`。仅目录支持筛选、定时和实时备份。
 
 每一步成功后再执行下一步。如需加密，在以上三条命令末尾分别加上 `--password-stdin`，按提示输入同一密码。
 

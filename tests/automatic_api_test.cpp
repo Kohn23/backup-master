@@ -63,6 +63,11 @@ TEST_F(FileFixture, AutomaticApiLifecycle) {
     bm_error error{};
     char id[37]{};
     uint64_t revision{};
+    auto single = src + "/data";
+    config.source_root = single.c_str();
+    EXPECT_NE(bm_schedule_create(&config, 0, id, &revision, &error), BM_OK);
+    EXPECT_NE(bm_realtime_start(&config, "secret", nullptr, nullptr, &cleanup.session, &error), BM_OK);
+    config.source_root = src.c_str();
     ASSERT_EQ(bm_schedule_create(&config, 0, id, &revision, &error), BM_OK) << error.message;
     ASSERT_EQ(bm_scheduler_start(&error), BM_OK);
     ASSERT_EQ(bm_schedule_set_secret(id, "secret", &error), BM_OK);
@@ -92,7 +97,16 @@ TEST_F(FileFixture, AutomaticApiLifecycle) {
     ASSERT_EQ(logs->count, 1u);
     EXPECT_EQ(logs->items[0].code, BM_OK);
     EXPECT_TRUE(fs.exists(logs->items[0].archive));
+    auto dest = root + "/restored";
+    bm_restore_options request{sizeof(request), logs->items[0].archive, dest.c_str()};
+    bm_restore_result result{sizeof(result)};
+    EXPECT_EQ(bm_restore_execute(&request, &result, nullptr, nullptr, nullptr, &error), BM_OK);
+    bm_free(result.actual_path);
+    bm_free(result.warnings);
+    bm_free(result.rollback);
     bm_free(logs);
+    EXPECT_EQ(get(dest + "/src/test.txt"), "data");
+    EXPECT_FALSE(fs.exists(dest + "/src/data"));
     EXPECT_EQ(observer.stopCode.load(), BM_ERR_BUSY);
     auto calls = observer.calls.load();
     EXPECT_GT(calls, 0);

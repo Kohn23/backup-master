@@ -194,15 +194,16 @@ void CoreClient::start(Operation operation, QString first, QString second, Optio
                 restored.struct_size = sizeof(restored);
                 result->code = bm_restore_execute(&options, &restored, onProgress, this, token, &error);
                 std::unique_ptr<void, decltype(&bm_free)> owner(restored.rollback, bm_free);
+                std::unique_ptr<void, decltype(&bm_free)> actual(restored.actual_path, bm_free);
                 if (!result->code) {
                     result->message = QString("还原成功，共 %1 个文件、%2 个目录。\n%3")
-                        .arg(restored.file_count).arg(restored.directory_count).arg(QString::fromUtf8(b));
+                        .arg(restored.file_count).arg(restored.directory_count).arg(QString::fromUtf8(restored.actual_path));
                 }
                 std::unique_ptr<void, decltype(&bm_free)> warnings(restored.warnings, bm_free);
                 if (restored.warnings) {
                     for (uint64_t i = 0; i < restored.warnings->count; ++i) {
                         auto& item = restored.warnings->items[i];
-                        result->message += QString("\n元数据警告 %1：%2").arg(QString::fromUtf8(item.path),
+                        result->message += QString("\n还原警告 %1：%2").arg(QString::fromUtf8(item.path),
                                                                           QString::fromUtf8(item.reason));
                     }
                 }

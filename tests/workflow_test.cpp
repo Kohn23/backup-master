@@ -32,6 +32,7 @@ protected:
     void TearDown() override {
         bm_cancel_destroy(token);
         bm_free(saved.archive_path);
+        bm_free(restored.actual_path);
         bm_free(restored.rollback);
         bm_free(restored.warnings);
         FileFixture::TearDown();
@@ -53,10 +54,33 @@ TEST_F(Workflow, RoundTripAndBusy) {
     ASSERT_STREQ(saved.archive_path, fs.absolutePath(archive).c_str());
     ASSERT_EQ(bm_restore_execute(&restore, &restored, nullptr, nullptr, token, &error), BM_OK) << error.message;
     EXPECT_EQ(restored.file_count, 2u);
+    ASSERT_STREQ(restored.actual_path, fs.absolutePath(dest + "/源").c_str());
     EXPECT_EQ(restored.directory_count, 2u);
     EXPECT_EQ(fs.enumerate(dest + "/源"), fs.enumerate(src));
     for (auto file : {"/a", "/b"}) EXPECT_EQ(get(src + file), get(dest + "/源" + file));
     EXPECT_EQ(bm_restore_execute(&restore, &restored, nullptr, nullptr, token, &error), BM_ERR_CONFLICT);
+}
+
+TEST_F(Workflow, EmptyFileAndOldRestoreResult) {
+    auto input = src + "/empty";
+    put(input, "");
+    backup.source_root = input.c_str();
+    bm_filter filter{"name", "*"};
+    backup.filters = &filter;
+    backup.filter_count = 1;
+    EXPECT_EQ(bm_backup_execute(&backup, &saved, nullptr, nullptr, token, &error), BM_ERR_INVALID_ARG);
+    EXPECT_FALSE(fs.exists(archive));
+    backup.filter_count = 0;
+    backup.filters = nullptr;
+    ASSERT_EQ(bm_backup_execute(&backup, &saved, nullptr, nullptr, token, &error), BM_OK);
+    EXPECT_EQ(saved.entry_count, 1u);
+    EXPECT_EQ(saved.data_bytes, 0u);
+    restored.struct_size = offsetof(bm_restore_result, actual_path);
+    ASSERT_EQ(bm_restore_execute(&restore, &restored, nullptr, nullptr, token, &error), BM_OK);
+    EXPECT_EQ(restored.actual_path, nullptr);
+    EXPECT_EQ(restored.directory_count, 0u);
+    EXPECT_EQ(restored.file_count, 1u);
+    EXPECT_EQ(fs.fileInfo(dest + "/empty").size, 0u);
 }
 
 TEST_F(Workflow, StructSizesAndPreflight) {
