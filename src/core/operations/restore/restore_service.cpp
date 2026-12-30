@@ -42,11 +42,6 @@ public:
 
     bool published() const noexcept { return committed; }
 
-    void commit() noexcept {
-        committed = true;
-        created.clear();
-    }
-
     RollbackReport rollback() noexcept {
         for (auto it = created.rbegin(); it != created.rend(); ++it) {
             it->lock.reset();
@@ -59,7 +54,8 @@ public:
                 record(it->path, "清理失败");
             }
         }
-        commit();
+        committed = true;
+        created.clear();
         return std::move(failures);
     }
 
@@ -82,7 +78,7 @@ private:
 
 void RestoreService::writeEntries(FileHandle& file, const RestoreOptions& options, const RestorePlan& plan,
                                   ProgressReporter& progress, const CancelToken& cancel, RestoreGuard& guard) {
-    auto reader = archives.createReader(file, options.password, options.archivePath);
+    auto reader = archives.createReader(file, options.password, options.archivePath, &cancel);
     std::vector<char> buffer(65536);
     uint64_t done = 0;
     auto applyMetadata = [&](const ArchiveEntry& entry) {
@@ -148,15 +144,9 @@ RestoreResult RestoreService::restore(const RestoreOptions& input, ProgressRepor
     auto plan = preparePlan(file, options, progress, cancel);
     cancel.check();
     auto ancestors = lockAncestors(options.destDir, true);
-    const bool staged = !plan.subject.empty();
-    auto actual = options.destDir;
-    if (!staged) {
-        PathValidator::checkPathConflicts(options.destDir);
-    } else {
-        actual = (fs::u8path(options.destDir) / fs::u8path(plan.subject)).u8string();
-        if (disk.exists(options.destDir)) {
-            PathValidator::checkDestinationBoundary(options.destDir, plan.subject);
-        }
+    auto actual = (fs::u8path(options.destDir) / fs::u8path(plan.subject)).u8string();
+    if (disk.exists(options.destDir)) {
+        PathValidator::checkDestinationBoundary(options.destDir, plan.subject);
     }
     std::vector<std::string> missing;
     auto parent = fs::u8path(options.destDir);
@@ -175,11 +165,9 @@ RestoreResult RestoreService::restore(const RestoreOptions& input, ProgressRepor
             disk.createDirectory(*it);
             guard.trackCreated(std::move(*it), EntryType::DIRECTORY);
         }
-        if (staged) {
-            options.destDir = PathValidator::checkDestinationBoundary(location, ".bkm-restore-" + newUuid());
-            disk.createDirectory(options.destDir);
-            guard.trackCreated(options.destDir, EntryType::DIRECTORY);
-        }
+        options.destDir = PathValidator::checkDestinationBoundary(location, ".bkm-restore-" + newUuid());
+        disk.createDirectory(options.destDir);
+        guard.trackCreated(options.destDir, EntryType::DIRECTORY);
         PathValidator::checkPathConflicts(options.destDir);
         for (auto index : plan.directories) {
             cancel.check();
@@ -188,17 +176,13 @@ RestoreResult RestoreService::restore(const RestoreOptions& input, ProgressRepor
             guard.trackCreated(std::move(path), EntryType::DIRECTORY);
         }
         writeEntries(file, options, plan, progress, cancel, guard);
-        if (staged) {
-            PathValidator::checkDestinationBoundary(location, plan.subject);
-            cancel.check();
-            try {
-                guard.publish(missing.size(), actual);
-            } catch (const Error& e) {
-                if (!guard.published()) throw;
-                warnings.push_back({options.destDir, std::string("临时目录清理失败：") + e.what()});
-            }
-        } else {
-            guard.commit();
+        PathValidator::checkDestinationBoundary(location, plan.subject);
+        cancel.check();
+        try {
+            guard.publish(missing.size(), actual);
+        } catch (const Error& e) {
+            if (!guard.published()) throw;
+            warnings.push_back({options.destDir, std::string("临时目录清理失败：") + e.what()});
         }
         return {plan.files.size(), plan.directories.size(), plan.links.size(), std::move(warnings), std::move(actual)};
     } catch (...) {

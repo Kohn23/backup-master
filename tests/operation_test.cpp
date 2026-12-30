@@ -134,40 +134,44 @@ TEST_F(Operation, EmptySubjectAndConcurrentConflict) {
     EXPECT_THROW(restore.restore({saved.archivePath, dest}, progress, cancel), Error);
 }
 
-TEST_F(Operation, LegacyMultipleRootsRequireEmptyLocation) {
-    auto archive = root + "/legacy", dest = root + "/new";
-    auto writer = factory.createWriter(fs.createWrite(archive));
+TEST_F(Operation, RejectEmptyMultipleAndLinkRoots) {
+    auto writer = factory.createWriter(fs.createWrite(root + "/empty"));
+    EXPECT_THROW(writer->finish(cancel), Error);
+    writer = factory.createWriter(fs.createWrite(root + "/multiple"));
     ArchiveEntry e;
     e.type = EntryType::DIRECTORY;
-    for (auto name : {"a", "b"}) {
-        e.path = name;
-        writer->writeEntry(e, nullptr, cancel);
-    }
-    writer->finish(cancel);
-    RestoreService service(factory);
-    EXPECT_THROW(service.restore({archive, root}, progress, cancel), Error);
-    auto result = service.restore({archive, dest}, progress, cancel);
-    EXPECT_EQ(result.actualPath, fs.absolutePath(dest));
-    EXPECT_EQ(fs.enumerate(dest), (std::vector<std::string>{"a", "b"}));
+    e.path = "a";
+    writer->writeEntry(e, nullptr, cancel);
+    e.path = "b";
+    EXPECT_THROW(writer->writeEntry(e, nullptr, cancel), Error);
+    writer = factory.createWriter(fs.createWrite(root + "/link"));
+    e.type = EntryType::SYMLINK;
+    e.linkTarget = "a";
+    e.dataLen = 1;
+    EXPECT_THROW(writer->writeEntry(e, nullptr, cancel), Error);
 }
 
 TEST_F(Operation, PlanDependencies) {
     RestorePlanner planner(fs.absolutePath(root));
-    ArchiveEntry a, b;
-    a.path = "a";
-    b.path = "b";
+    ArchiveEntry dir, a, b;
+    dir.type = EntryType::DIRECTORY;
+    dir.path = "d";
+    EXPECT_THROW(planner.buildPlan({}), Error);
+    a.path = "d/a";
+    b.path = "d/b";
     b.type = EntryType::HARDLINK;
-    b.linkTarget = "a";
-    EXPECT_EQ(planner.buildPlan({a, b}).links.size(), 1u);
-    EXPECT_THROW(planner.buildPlan({b}), Error);
+    b.linkTarget = "d/a";
+    EXPECT_EQ(planner.buildPlan({dir, a, b}).links.size(), 1u);
+    EXPECT_THROW(planner.buildPlan({dir, b}), Error);
     a.type = EntryType::DIRECTORY;
-    EXPECT_THROW(planner.buildPlan({a, b}), Error);
+    EXPECT_THROW(planner.buildPlan({dir, a, b}), Error);
     a.type = b.type = EntryType::SYMLINK;
     a.linkTarget = "b";
-    EXPECT_THROW(planner.buildPlan({a, b}), Error);
-    EXPECT_THROW(planner.buildPlan({a}), Error);
+    b.linkTarget = "a";
+    EXPECT_THROW(planner.buildPlan({dir, a, b}), Error);
+    EXPECT_THROW(planner.buildPlan({dir, a}), Error);
     a.linkTarget = "../outside";
-    EXPECT_EQ(planner.buildPlan({a, b}).links.size(), 2u);
+    EXPECT_EQ(planner.buildPlan({dir, a, b}).links.size(), 2u);
 }
 
 TEST_F(Operation, TwoPassRestoreAndReadOnlyPreflight) {
@@ -363,7 +367,10 @@ TEST_F(Operation, UnsupportedTypeRejectedBeforeRestore) {
     auto path = root + "/unsupported.bkm";
     auto writer = factory.createWriter(fs.createWrite(path));
     ArchiveEntry e;
-    e.path = "pipe";
+    e.path = "d";
+    e.type = EntryType::DIRECTORY;
+    writer->writeEntry(e, nullptr, cancel);
+    e.path = "d/pipe";
     e.type = EntryType::PIPE;
     writer->writeEntry(e, nullptr, cancel);
     writer->finish(cancel);

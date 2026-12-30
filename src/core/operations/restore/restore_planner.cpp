@@ -1,4 +1,5 @@
 #include "restore_service.h"
+#include "core/archive/bkm_format.h"
 #include <filesystem>
 #include <algorithm>
 
@@ -29,8 +30,7 @@ void RestorePlanner::validateDependencies(const RestorePlan& plan) const {
         indices.emplace(fs::u8path(e.path).make_preferred().wstring(), i);
     }
     auto base = fs::u8path(root).make_preferred().wstring();
-    auto boundary = plan.subject.empty() ? base :
-        (fs::u8path(root) / fs::u8path(plan.subject)).make_preferred().wstring();
+    auto boundary = (fs::u8path(root) / fs::u8path(plan.subject)).make_preferred().wstring();
     std::vector<size_t> next(entries.size(), entries.size());
     for (size_t i = 0; i < entries.size(); ++i) {
         auto& e = entries[i];
@@ -59,16 +59,11 @@ void RestorePlanner::validateDependencies(const RestorePlan& plan) const {
 RestorePlan RestorePlanner::orderEntries(std::vector<ArchiveEntry> entries) {
     RestorePlan plan;
     plan.entries = std::move(entries);
-    // 父目录必须先出现，因此首条目是顶层项。旧包可能包含多个顶层项。
-    if (!plan.entries.empty()) {
-        const auto& first = plan.entries.front();
-        if ((first.type == EntryType::DIRECTORY || first.type == EntryType::REGULAR) &&
-            std::none_of(plan.entries.begin() + 1, plan.entries.end(), [](const auto& item) {
-                return item.path.find('/') == std::string::npos;
-            })) plan.subject = first.path;
-    }
+    if (plan.entries.empty()) throw Error(ErrorCode::FORMAT, "归档缺少备份对象");
+    plan.subject = plan.entries.front().path;
     for (size_t i = 0; i < plan.entries.size(); ++i) {
         auto& e = plan.entries[i];
+        bkm::BkmFormat::validateSubject(e, i == 0);
         switch (e.type) {
         case EntryType::DIRECTORY: plan.directories.push_back(i); break;
         case EntryType::REGULAR:
@@ -97,7 +92,7 @@ RestorePlan RestorePlanner::buildPlan(std::vector<ArchiveEntry> entries) const {
 
 RestorePlan RestoreService::preparePlan(FileHandle& file, const RestoreOptions& options,
                                         ProgressReporter& progress, const CancelToken& cancel) const {
-    auto reader = archives.createReader(file, options.password, options.archivePath);
+    auto reader = archives.createReader(file, options.password, options.archivePath, &cancel);
     std::vector<ArchiveEntry> entries;
     reader->scan(progress, cancel, [&](const ArchiveEntry& e, uint64_t index) {
         if (entries.size() != index) throw Error(ErrorCode::FORMAT, "归档序号不一致", e.path);

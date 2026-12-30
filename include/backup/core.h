@@ -26,7 +26,8 @@ enum bm_error_code {
     BM_ERR_CANCELLED = 9,
     BM_ERR_BUSY = 10,
     BM_ERR_FILTER_EMPTY = 11,
-    BM_ERR_INTERNAL = 12
+    BM_ERR_INTERNAL = 12,
+    BM_ERR_PASSWORD_REQUIRED = 13
 };
 
 typedef struct bm_error {
@@ -116,7 +117,7 @@ typedef struct bm_restore_result {
     uint64_t link_count;
     bm_rollback_report* rollback;
     bm_rollback_report* warnings; /* 元数据或清理警告 */
-    char* actual_path; /* 成功时的实际路径，旧布局返回还原位置 */
+    char* actual_path; /* 成功时的实际路径 */
 } bm_restore_result;
 
 /* 同步调用。options、result 必填，先清零并设置 struct_size。输入与回调上下文保持至返回。
