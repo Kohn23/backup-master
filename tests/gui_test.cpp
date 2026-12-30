@@ -107,6 +107,17 @@ TEST_F(FileFixture, GuiRoundTripProgressAndCancel) {
     EXPECT_TRUE(field("password")->text().isEmpty());
     nav->setCurrentRow(1);
     field("dest")->setText(base + "/encrypted");
+    button("restore")->click();
+    ASSERT_TRUE(wait());
+    EXPECT_TRUE(result->toPlainText().contains("请输入密码"));
+    EXPECT_FALSE(fs.exists(root + "/encrypted"));
+    field("decrypt")->setText("错误");
+    button("restore")->click();
+    ASSERT_TRUE(wait());
+    EXPECT_TRUE(result->toPlainText().contains("密码错误"));
+    EXPECT_FALSE(result->toPlainText().contains("损坏"));
+    EXPECT_FALSE(result->toPlainText().contains("访问权限"));
+    EXPECT_FALSE(fs.exists(root + "/encrypted"));
     field("decrypt")->setText("测试口令");
     button("restore")->click();
     ASSERT_TRUE(wait());

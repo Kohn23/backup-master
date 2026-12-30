@@ -14,16 +14,21 @@ TEST_F(FileFixture, CliRoundTripAndExitCodes) {
     put(src + "/a", std::string("a\0b", 3));
     QString base = QString::fromStdString(root);
     QString archive = base + "/包.bkm";
-    auto run = [&](QStringList args, int expected) {
+    auto run = [&](QStringList args, int expected, const char* reason = nullptr, const char* password = "secret-123") {
         QProcess process;
         process.start(QString::fromStdWString(cli.wstring()), args);
         if (args.contains("--password-stdin")) {
-            process.write("secret-123\n");
+            process.write(QByteArray(password) + "\n");
             process.closeWriteChannel();
         }
         ASSERT_TRUE(process.waitForFinished(10000));
         auto errors = process.readAllStandardError();
         EXPECT_FALSE(errors.contains("secret-123"));
+        if (reason) {
+            EXPECT_TRUE(errors.contains(reason)) << errors.constData();
+            EXPECT_FALSE(errors.contains(password));
+            EXPECT_FALSE(errors.contains("访问权限"));
+        }
         EXPECT_EQ(process.exitCode(), expected) << errors.constData();
         if (!expected) {
             EXPECT_TRUE(errors.contains("100%"));
@@ -46,6 +51,10 @@ TEST_F(FileFixture, CliRoundTripAndExitCodes) {
     EXPECT_EQ(fs.enumerate(root + "/out/数据"), fs.enumerate(src));
     run({"backup", "--source", base + "/数据", "--archive", archive, "--overwrite", "replace",
          "--name", "a", "--compress", "rle", "--password-stdin"}, 0);
+    run({"restore", "--archive", archive, "--dest", base + "/private"}, 1, "请输入密码");
+    run({"restore", "--archive", archive, "--dest", base + "/private", "--password-stdin"},
+        1, "密码错误", "wrong-secret");
+    EXPECT_FALSE(fs.exists(root + "/private"));
     run({"restore", "--archive", archive, "--dest", base + "/private", "--password-stdin",
          "--metadata", "none"}, 0);
     EXPECT_EQ(fs.enumerate(root + "/private/数据"), std::vector<std::string>{"a"});

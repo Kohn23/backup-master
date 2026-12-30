@@ -256,7 +256,7 @@ public:
 class RestorePage final : public OperationPage {
 public:
     explicit RestorePage(std::function<void(QString, QString, OptionsPtr)> startRestore)
-        : OperationPage("还原备份", "按原名还原，不覆盖同名文件或文件夹。多项旧归档需要新目录或空目录。", "开始还原") {
+        : OperationPage("还原备份", "按原名还原，不覆盖同名文件或文件夹。仅支持 BKM v3。", "开始还原") {
         archive = pathField(form, "归档文件", "选择 .bkm 文件", "input", Selection::OPEN);
         auto dest = pathField(form, "还原位置", "选择存放还原对象的文件夹", "dest", Selection::DIRECTORY);
         start->setObjectName("restore");

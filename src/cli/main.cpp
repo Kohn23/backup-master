@@ -60,7 +60,7 @@ public:
         std::wstring command(argv[1]);
         if (command == L"schedule" || command == L"realtime") return runAutomation(argc, argv);
         if (argc == 2 && (command == L"help" || command == L"--help")) {
-            std::cout << "用法：backup-master help | version\n"
+            std::cout << "归档格式仅支持 BKM v3。\n用法：backup-master help | version\n"
                       << "backup-master backup --source <文件或目录> --archive <文件> [--overwrite unique|replace|fail]\n"
 #ifndef BM_DISABLE_VERIFY
                       << "backup-master verify --archive <文件> [--password-stdin]\n"
@@ -186,8 +186,16 @@ public:
                 bm_free(result.rollback);
             }
         }
-        if (code) std::cerr << error.message << "\n请检查路径、文件状态与访问权限。\n";
-        else std::cerr << "完成 100%\n";
+        if (code) {
+            std::cerr << error.message << '\n';
+            if (code == BM_ERR_PASSWORD_REQUIRED || code == BM_ERR_PASSWORD) {
+                std::cerr << "请使用 --password-stdin 从标准输入提供密码。\n";
+            } else if (code == BM_ERR_IO || code == BM_ERR_NOT_FOUND) {
+                std::cerr << "请检查路径、文件状态与访问权限。\n";
+            }
+        } else {
+            std::cerr << "完成 100%\n";
+        }
         return mapExitCode(code);
     }
 };

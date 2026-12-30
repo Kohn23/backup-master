@@ -217,7 +217,7 @@ void CoreClient::start(Operation operation, QString first, QString second, Optio
             }
             if (result->code) {
                 result->message.prepend(QString::fromUtf8(error.message));
-                if (result->code != BM_ERR_CANCELLED) {
+                if (result->code == BM_ERR_IO || result->code == BM_ERR_NOT_FOUND) {
                     result->message += "\n请检查路径、文件状态与访问权限后重试。";
                 }
             }
