@@ -2,13 +2,21 @@
 #include <QApplication>
 #include <QTimer>
 #include <QSessionManager>
+#include <QTemporaryDir>
+#include <memory>
 
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
-    MainWindow window(!app.arguments().contains("--smoke-test"));
+    // 主窗口构造时即加载定时任务，冒烟检查必须先隔离当前用户配置。
+    std::unique_ptr<QTemporaryDir> isolated;
+    if (app.arguments().contains("--smoke-test")) {
+        isolated = std::make_unique<QTemporaryDir>();
+        if (!isolated->isValid() || !qputenv("LOCALAPPDATA", isolated->path().toLocal8Bit())) return 1;
+    }
+    MainWindow window(!isolated);
     QObject::connect(&app, &QGuiApplication::commitDataRequest, &window,
         [&window](QSessionManager&) { window.endSession(); }, Qt::DirectConnection);
-    if (app.arguments().contains("--smoke-test")) {
+    if (isolated) {
         window.setAttribute(Qt::WA_DontShowOnScreen);
         QTimer::singleShot(0, &app, &QApplication::quit);
     }

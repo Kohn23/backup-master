@@ -99,10 +99,14 @@ TEST_F(FileFixture, CliScheduleLifecycle) {
     run({"schedule", "stop", "--id", id});
     EXPECT_TRUE(run({"schedule", "list"}).contains("未启动"));
     run({"schedule", "update", "--id", id, "--source", base + "/src/data", "--task-name", "修改",
-         "--archive-dir", base + "/out", "--interval", "120"});
+         "--archive-dir", base + "/out", "--interval", "120", "--max-count", "1"});
     EXPECT_TRUE(run({"schedule", "list"}).contains("未启动 加密"));
     run({"schedule", "execute", "--id", id});
-    EXPECT_TRUE(run({"schedule", "log", "--id", id}).contains("备份成功"));
+    run({"schedule", "execute", "--id", id});
+    auto history = run({"schedule", "log", "--id", id});
+    EXPECT_EQ(history.count("备份成功"), 2);
+    EXPECT_TRUE(history.contains("已淘汰"));
+    EXPECT_FALSE(history.contains("自动 0 ->"));
     EXPECT_TRUE(run({"schedule", "list"}).contains("未启动"));
     run({"schedule", "start", "--id", id});
     EXPECT_TRUE(run({"schedule", "list"}).contains("已启动"));

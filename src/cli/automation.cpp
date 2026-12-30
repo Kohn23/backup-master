@@ -32,7 +32,9 @@ int listLog(const char* id = nullptr) {
     if (code) return status(code, error);
     for (uint64_t i = 0; i < records->count; ++i) {
         auto& r = records->items[i];
-        std::cout << (r.immediate ? "立即 " : "自动 ") << r.started << " -> " << r.time << " " << r.task_id << " " << r.message << " " << r.archive << '\n';
+        if (r.started) std::cout << (r.immediate ? "立即 " : "自动 ") << r.started << " -> ";
+        else std::cout << "记录 ";
+        std::cout << r.time << " " << r.task_id << " " << r.message << " " << r.archive << '\n';
     }
     bm_free(records);
     return 0;
