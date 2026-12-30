@@ -25,7 +25,10 @@ skinparam ranksep 55
 class QWidget
 class MainWindow {
  +switchPage()
- +confirmExit()
+ +requestExit()
+ +endSession()
+ #closeEvent(event)
+ -confirmExit()
 }
 class TaskProgressDialog {
  -currentPhase
@@ -65,6 +68,9 @@ class CoreClient {
  +runRestore(options)
  +runVerify(options)
  +scheduleExecute(id, done)
+ +closeState()
+ +shutdown()
+ +cancelScheduled()
  +realtimeStart(config)
  +realtimeStop(id)
  +cancelCurrent()
