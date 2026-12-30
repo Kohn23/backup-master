@@ -14,7 +14,7 @@ CoreClient::~CoreClient() {
         worker->wait();
         delete worker;
     }
-    for (auto pending : {historyWorker, stopWorker}) {
+    for (auto pending : {historyWorker, stopWorker, scheduleWorker}) {
         if (pending) {
             pending->wait();
             delete pending;
@@ -54,6 +54,25 @@ void CoreClient::runManagement(std::function<int(bm_error&)> work,
     }, Qt::QueuedConnection);
     emit managementBusy(true);
     worker->start();
+}
+
+void CoreClient::scheduleExecute(QByteArray id, std::function<void(int, QString)> done) {
+    if (scheduleWorker || stopWorker) {
+        done(BM_ERR_BUSY, "任务忙碌，请稍后重试");
+        return;
+    }
+    auto error = std::make_shared<bm_error>();
+    scheduleWorker = QThread::create([id, error] {
+        error->code = bm_schedule_execute(id.constData(), error.get());
+    });
+    connect(scheduleWorker, &QThread::finished, this, [this, error, done = std::move(done)] {
+        scheduleWorker->wait();
+        delete scheduleWorker;
+        scheduleWorker = nullptr;
+        done(error->code, QString::fromUtf8(error->message));
+        emit backgroundFinished();
+    }, Qt::QueuedConnection);
+    scheduleWorker->start();
 }
 
 void CoreClient::shutdown() {

@@ -26,9 +26,10 @@ public:
 #endif
     void cancelCurrent();
     void runManagement(std::function<int(bm_error&)> work, std::function<void(int, QString)> done);
+    void scheduleExecute(QByteArray id, std::function<void(int, QString)> done);
     void shutdown();
     void readHistory(std::function<void(QString)> done);
-    bool draining() const { return historyWorker || stopWorker; }
+    bool draining() const { return historyWorker || stopWorker || scheduleWorker; }
     bool managing() const { return worker && !token; }
     static void onRealtimeProgress(const bm_progress* info, void* context);
     uint64_t realtimeId{};
@@ -50,5 +51,6 @@ private:
     bm_cancel_t token{};
     QThread* worker{};
     QThread* historyWorker{};
+    QThread* scheduleWorker{};
     QThread* stopWorker{};
 };

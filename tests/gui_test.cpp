@@ -1,5 +1,7 @@
 #include "file_fixture.h"
 #include "gui/main_window.h"
+#include "gui/tray_controller.h"
+#include <QTableView>
 #include <QApplication>
 #include <QProcess>
 #include <QCheckBox>
@@ -33,7 +35,12 @@ TEST_F(FileFixture, GuiRoundTripProgressAndCancel) {
     char name[] = "gui-test";
     char* argv[]{name, nullptr};
     QApplication app(argc, argv);
-    MainWindow window;
+    LoginStartup login(QString::fromStdString(root) + "/login.ini");
+    ASSERT_FALSE(login.enabled());
+    ASSERT_TRUE(login.setEnabled(true));
+    ASSERT_TRUE(login.enabled());
+    ASSERT_TRUE(login.setEnabled(false));
+    MainWindow window(false);
     window.setAttribute(Qt::WA_DontShowOnScreen);
     window.show();
     auto field = [&](const char* id) { return window.findChild<QLineEdit*>(id); };
@@ -144,14 +151,31 @@ TEST_F(FileFixture, GuiRoundTripProgressAndCancel) {
     fs.createDirectory(root + "/out");
     nav->setCurrentRow(2);
     ASSERT_TRUE(wait());
-    field("scheduleName")->setText("自动任务");
-    field("scheduleRoot")->setText(base + "/源");
-    field("scheduleDir")->setText(base + "/out");
-    button("scheduleSave")->click();
+    QTimer::singleShot(0, &window, [&] {
+        field("scheduleName")->setText("自动任务");
+        field("scheduleRoot")->setText(base + "/源/data");
+        EXPECT_FALSE(button("scheduleFilter")->isEnabled());
+        field("scheduleDir")->setText(base + "/out");
+        button("scheduleSave")->click();
+    });
+    button("scheduleAdd")->click();
+    auto table = window.findChild<QTableView*>("scheduleTable");
+    ASSERT_NE(table, nullptr);
+    auto state = [&] { return table->model()->index(0, 1).data().toString(); };
+    EXPECT_EQ(state(), "已启动");
+    auto toggle = [&] {
+        table->indexWidget(table->model()->index(0, 5))->findChild<QPushButton*>("schedulePrimary")->click();
+    };
+    toggle();
+    EXPECT_EQ(state(), "未启动");
+    toggle();
+    EXPECT_EQ(state(), "已启动");
     ASSERT_TRUE(wait());
     bm_schedule_list_result* list{};
     ASSERT_EQ(bm_schedule_list(&list, nullptr), BM_OK);
-    EXPECT_EQ(list->count, 1u);
+    ASSERT_EQ(list->count, 1u);
+    EXPECT_TRUE(list->items[0].single_file);
+    EXPECT_TRUE(list->host_running);
     bm_free(list);
     nav->setCurrentRow(3);
     field("watchRoot")->setText(base + "/源");
@@ -175,9 +199,8 @@ TEST_F(FileFixture, GuiRoundTripProgressAndCancel) {
     ASSERT_TRUE(wait());
     ASSERT_EQ(button("watchToggle")->text(), "停止监测");
     nav->setCurrentRow(2);
-    button("schedulerToggle")->click();
-    ASSERT_TRUE(wait());
-    ASSERT_EQ(button("schedulerToggle")->text(), "停止调度");
+    EXPECT_EQ(button("schedulerToggle"), nullptr);
+    EXPECT_EQ(state(), "已启动");
     auto answer = [&](QMessageBox::StandardButton choice) {
         QTimer::singleShot(0, &window, [&, choice] {
             auto box = window.findChild<QMessageBox*>();

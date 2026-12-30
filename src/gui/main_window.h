@@ -3,12 +3,18 @@
 #include "core_client.h"
 #include <QMainWindow>
 
+class TrayController;
+
 class MainWindow final : public QMainWindow {
 public:
-    MainWindow();
+    explicit MainWindow(bool desktop = true);
+    bool background();
+    void requestExit();
+    void endSession();
 protected:
     void closeEvent(QCloseEvent* event) override;
 private:
     CoreClient client;
-    bool exiting{};
+    TrayController* tray{};
+    bool exiting{}, explicitExit{};
 };
