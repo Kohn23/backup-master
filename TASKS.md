@@ -483,10 +483,12 @@ ARC-01 定义扫描所需的统一条目类型，可在 BASE-01 完成后提前�
 | M10-21 | 同步关闭决策、退出语义、文档和类图 | M10-20 | 已验证 |
 | M10-22 | 区分空闲、自动任务、执行中，按入口及托盘可用性提供选择 | M10-21 | 已验证 |
 | M10-23 | 协调异步停止、自然完成或取消，保护任务配置，防止重复退出 | M10-22 | 已验证 |
-| M10-24 | 关闭交互与清理测试、全量回归及报告 | M10-23 | 未开始 |
+| M10-24 | 关闭交互与清理测试、全量回归及报告 | M10-23 | 已验证 |
 
 ### 验证记录
 
 - M10-21 ENG-00 v142 预检通过，核对 FR-AU-01/03、FR-UI-01～04 和 GUI 生命周期，design-3-9 重新导出，git diff --check 通过。
 
 - M10-22～23 关闭选择与异步退出共用状态和回调，合并验证。Debug 和 Release 隐藏窗口测试通过。Release 复跑曾在取消确认前完成 16 MiB 文件的备份；改为 128 MiB 分块输入并检查点击前仍在执行，保持取消和无新增归档断言。Release GuiRoundTripProgressAndCancel 连续 4 轮通过，更新后的 design-3-9 导出通过。
+
+- M10-24 scripts/check.ps1 v142 Debug、Release 各 95/95。cmake --build build/verify-off --config Debug 与 ctest --test-dir build/verify-off -C Debug --output-on-failure 93/93。scripts/package.ps1 启动和 32 MiB 往返通过，包内 GUI 与 Release 哈希一致。TC40～43 已记录，43 组用例与输出、文档相对链接检查通过。使用隐藏窗口和托盘选项模拟，未操作真实托盘或注销系统。

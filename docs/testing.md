@@ -77,7 +77,16 @@
 | TC38 重要 | 日期时间及间隔 | GUI 新建任务，首次时间为三天后 15 时 | 分别设置日期和时间，检查零间隔和溢出，再填 1 天 1 小时 1 分钟，保存后重新打开 | 日期支持下拉，时间独立调整。非法间隔有提示，合法间隔为 90060 秒，回填值正确 |
 | TC39 重要 | 执行预览与操作列 | 同 TC38，另设首次 100 秒、间隔 60 秒 | 检查未来两次执行时间、列表周期和更多按钮，计算当前时刻为 160、161 秒时的下次时间 | 第二次晚 90060 秒，周期省略零值单位，按钮显示“更多”，过期计划均跳至 220 秒 |
 
-### 2.7 需求与测试入口
+### 2.7 窗口关闭行为
+
+| 编号与级别 | 模块与用例 | 预置条件与输入 | 操作步骤 | 预期结果 |
+|---|---|---|---|---|
+| TC40 重要 | 空闲关闭 | 无任务或全部定时任务未启动 | 分别打开主窗口后关闭 | 不弹确认框，主窗口关闭 |
+| TC41 重要 | 自动任务选择 | 已启动定时任务及实时监测 | 关闭后取消，另查可用托盘下的后台运行选项，再从窗口或托盘请求退出 | 取消保留窗口，托盘不可用时无后台选项，直接退出保留计划 |
+| TC42 关键 | 完成与取消 | 手动备份执行中 | 分别请求完成后退出、取消并退出，清理期间重复关闭 | 等待完成时生成归档；取消时关闭窗口，后续不再触发自动备份 |
+| TC43 关键 | 定时与立即执行取消 | 128 MiB 单文件，Huffman 压缩 | 对立即执行请求取消，再让任务到期并在窗口选择取消退出 | 两次均取消，无新增归档，调度停止且计划仍为已启动 |
+
+### 2.8 需求与测试入口
 
 下表的需求编号均省略 FR- 前缀。测试入口对应 tests 目录中的 GoogleTest 用例，可用 CTest 的 -R 参数按名称筛选。
 
@@ -88,11 +97,11 @@
 | BK-05，CE-01～04 | TC04、05、08、23，FilterAndRelativeExternalLinkUseOriginalTree、ExtendedOptionsAndPassword、FilterSixClassesAndDependencies、TransformMatrixAndTamper |
 | RS-01、06 | TC06～08、18，StructSizesAndPreflight、InterruptedReplacementAndRecovery、CancelAndResidualReport、IndependentV3AndScanCancellation |
 | VF-01、02，API-01 | TC09、10，VerifyApiReportBoundsAndCancellation |
-| UI-01～04 | TC11～14、38～39，CliRoundTripAndExitCodes、GuiRoundTripProgressAndCancel |
-| AU-01、02、03 | TC15～17、24、31～39，ScheduleNamesAndLegacyMigration、RetentionNameReuseAndRename、ScheduleFileCredentialLifecycle、ScheduleRunningCancellationAndStop、SchedulerCrossProcessReload、ScheduleRevisionAndAtomicSave、CliScheduleLifecycle、GuiRoundTripProgressAndCancel、SchedulerBusySecretStop、AutomaticApiLifecycle、RetentionIdentitiesAndCount、WatcherSurvivesStartupThread、RealtimeMergesWaitsAndStops |
+| UI-01～04 | TC11～14、38～43，CliRoundTripAndExitCodes、GuiRoundTripProgressAndCancel |
+| AU-01、02、03 | TC15～17、24、31～43，ScheduleNamesAndLegacyMigration、RetentionNameReuseAndRename、ScheduleFileCredentialLifecycle、ScheduleRunningCancellationAndStop、SchedulerCrossProcessReload、ScheduleRevisionAndAtomicSave、CliScheduleLifecycle、GuiRoundTripProgressAndCancel、SchedulerBusySecretStop、AutomaticApiLifecycle、RetentionIdentitiesAndCount、WatcherSurvivesStartupThread、RealtimeMergesWaitsAndStops |
 | BK-01、CE-03、04、RS-01、VF-02、API-01、UI-01～04 | TC25～30，UnsupportedArchiveVersions、EncryptedDiagnosticsBeforeRestore、CliRoundTripAndExitCodes、GuiRoundTripProgressAndCancel、TransformMatrixAndTamper |
 
-### 2.8 实际输出
+### 2.9 实际输出
 
 下列记录取自同一版本的 Debug、Release 两次执行。每个编号对应上表同号用例，断言同时检查返回值和相关数据。
 
@@ -137,6 +146,10 @@
 | TC37 | 新文件使用课程资料和时间戳，同名旧任务的文件保留。当前任务改名前的文件和旧版带 UUID 的归档均按策略淘汰 | 通过 |
 | TC38 | 日期下拉和独立时间框生效，全零及超限均提示，保存值为 90060 秒，编辑时天、小时、分钟均为 1 | 通过 |
 | TC39 | 两次预览相差 90060 秒，列表显示 1 天 1 小时 1 分钟及“更多”，两个边界时刻均算出 220 秒 | 通过 |
+| TC40 | 空配置与仅有未启动任务两种情况均未出现确认框，窗口关闭 | 通过 |
+| TC41 | 取消后窗口仍可见。对话框按托盘可用性提供后台选项，调用托盘退出入口无需重复选择，退出后计划仍为启用状态 | 通过 |
+| TC42 | 等待后生成 finished.bkm。取消时重复关闭仍可完成清理，后续修改源未触发新归档 | 通过 |
+| TC43 | 立即执行返回取消，定时记录为取消，输出目录仍仅有原来一份归档，调度已停止，计划配置未停用 | 通过 |
 
 使用 Release 便携包命令行程序补充检查。带首尾空格的 Course 生成 Course-20261230-150901.bkm。将另一任务改为 course 时提示同名。删除首个任务，复用 Course 名称执行一次，再改名为课程资料并执行。保留上限一份时，目录中留下原任务的归档和新任务的课程资料-20261230-150902.bkm。新归档还原后 SHA-256 与源文件一致。
 
@@ -176,10 +189,10 @@ gprof 每 10 ms 采样，压缩函数自身占 51.09%，解压函数占 20.65%�
 
 | 测试范围 | 检查内容 | 实际结果 |
 |---|---|---|
-| 功能与集成 | TC01～TC39 的输出及副作用 | 39 项通过 |
+| 功能与集成 | TC01～TC43 的输出及副作用 | 43 项通过 |
 | 全量回归 | VS 2019 v142 的 Debug 和 Release | 各 95 项通过，无跳过 |
 | 独立性 | 关闭独立验证后重新构建 Debug | 93 项通过，还原仍拒绝损坏归档 |
 | 并发与退出 | 同源界面流程和启动线程退出 | 12 月 27 日各连续通过 5 轮，本次随全量回归复验 |
 | 部署 | 仅保留系统搜索路径，从独立目录启动 GUI 和 CLI | 窗口初始化完成，32 MiB 数据往返一致 |
 
-表中不同范围存在交集，不累加用例数。测试期间发现的监测启动问题已补充回归。图形界面通过隐藏窗口驱动实际控件，登录启动设置使用隔离的 INI 文件验证，未修改实际启动项。未人工操作真实系统托盘、注销或重新登录。部署测试在已安装 MSVC 运行库的本机执行，未覆盖全新系统安装。
+表中不同范围存在交集，不累加用例数。测试期间发现的监测启动问题已补充回归。图形界面通过隐藏窗口驱动实际控件，登录启动设置使用隔离的 INI 文件验证，未修改实际启动项。通过构造托盘可用和不可用的对话框及调用退出入口检查选项。未人工操作真实系统托盘、注销或重新登录。部署测试在已安装 MSVC 运行库的本机执行，未覆盖全新系统安装。
