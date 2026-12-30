@@ -52,7 +52,6 @@ class RestoreGuard {
  +trackCreated(path, type : EntryType)
  +rollback() : RollbackReport
  +publish(stageIndex, target)
- +commit()
 }
 class RestorePlan {
  +subject : String
