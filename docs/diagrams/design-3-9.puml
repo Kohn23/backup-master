@@ -57,12 +57,6 @@ class SchedulePage {
  +refresh()
  -operate(row, menu)
 }
-class RealtimePage {
- -watchDir
- -sessionState
- +startMonitoring()
- +stopMonitoring()
-}
 class CoreClient {
  +runBackup(options)
  +runRestore(options)
@@ -71,8 +65,6 @@ class CoreClient {
  +closeState()
  +shutdown()
  +cancelScheduled()
- +realtimeStart(config)
- +realtimeStop(id)
  +cancelCurrent()
  {static} -onProgress(info)
 }
@@ -88,7 +80,7 @@ QWidget <|-- MainWindow
 MainWindow *-- BackupPage
 MainWindow *-- RestorePage
 MainWindow *-- VerifyPage
-MainWindow *-- SchedulePage
+MainWindow *-- "2" SchedulePage
 MainWindow *-- TrayController
 class TrayController {
  +restore()
@@ -110,13 +102,11 @@ SchedulePage ..> ScheduleHistoryDialog
 SchedulePage ..> ScheduleProgressDialog
 SchedulePage ..> ScheduleDetailDialog
 SchedulePage *-- ScheduleTableModel
-MainWindow *-- RealtimePage
 MainWindow *-- TaskProgressDialog
 BackupPage ..> CoreClient
 RestorePage ..> CoreClient
 VerifyPage ..> CoreClient
 SchedulePage ..> CoreClient
-RealtimePage ..> CoreClient
 TaskProgressDialog ..> CoreClient
 class CloseDialog {
  +choose() : CloseChoice
