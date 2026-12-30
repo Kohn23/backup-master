@@ -12,6 +12,32 @@ protected:
     ProgressReporter progress;
 };
 
+TEST_F(Operation, StorageReceivesSelectedEntriesWithoutArchivePath) {
+    struct Storage final : IBackupStorage {
+        FileHandle prepare(BackupOptions&, const FileInfo&) const override { return {}; }
+        BackupResult save(const BackupOptions&, const std::vector<ScannedEntry>& entries,
+                          ProgressReporter&, const CancelToken&) const override {
+            EXPECT_EQ(entries.size(), 2u);
+            EXPECT_EQ(entries.at(1).entry.path, "input/a");
+            throw Error(ErrorCode::IO, "模拟存储失败");
+        }
+    };
+    auto src = root + "/input";
+    fs.createDirectory(src);
+    put(src + "/a", "a");
+    put(src + "/b", "b");
+    BackupOptions options{src, {}};
+    options.filter.excludedPaths.push_back("b");
+    BackupService service(tasks, std::make_shared<Storage>());
+    try {
+        service.backup(options, progress, cancel);
+        FAIL();
+    } catch (const Error& error) {
+        EXPECT_STREQ(error.what(), "模拟存储失败");
+    }
+    EXPECT_NO_THROW({ detail::BackupSlot available(tasks); });
+}
+
 TEST_F(Operation, DestinationConflictsAndBoundaries) {
     fs.createDirectory(root + "/empty");
     PathValidator::checkPathConflicts(root + "/empty");

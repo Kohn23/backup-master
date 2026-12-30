@@ -68,9 +68,6 @@ BackupResult BackupService::backup(const BackupOptions& input, ProgressReporter&
     cancel.check();
     BackupOptions options = input;
     options.sourceRoot = disk.absolutePath(input.sourceRoot);
-    options.archivePath = disk.absolutePath(input.archivePath);
-    auto output = fs::u8path(options.archivePath);
-    auto parent = output.parent_path();
     auto info = disk.fileInfo(options.sourceRoot);
     bool directory = info.type == EntryType::DIRECTORY;
     auto source = fs::u8path(options.sourceRoot);
@@ -87,17 +84,7 @@ BackupResult BackupService::backup(const BackupOptions& input, ProgressReporter&
     if (disk.identity(sourceLock.get(), options.sourceRoot) != info.id) {
         throw Error(ErrorCode::CONFLICT, "备份源已变更", input.sourceRoot);
     }
-    auto targetLock = disk.lockDirectory(parent.u8string(), FILE_ADD_FILE);
-    if (directory && PathValidator::within(disk.finalPath(options.sourceRoot), disk.finalPath(parent.u8string()))) {
-        throw Error(ErrorCode::INVALID_ARG, "请将归档保存在源目录之外", input.archivePath);
-    }
-    if (disk.exists(options.archivePath)) {
-        auto target = disk.fileInfo(options.archivePath);
-        if (target.id == info.id || options.overwrite == OverwritePolicy::FAIL ||
-            target.type != EntryType::REGULAR) {
-            throw Error(ErrorCode::CONFLICT, "目标归档与源相同、已存在或类型错误", input.archivePath);
-        }
-    }
+    auto targetLock = storage->prepare(options, info);
     FilterEngine::validate(options.filter);
     ArchiveEntry subject;
     subject.path = name;
@@ -131,12 +118,35 @@ BackupResult BackupService::backup(const BackupOptions& input, ProgressReporter&
         }
     }
 
-    TemporaryArchive temp(disk, output);
+    return storage->save(options, entries, progress, cancel);
+}
+
+FileHandle ArchiveStorage::prepare(BackupOptions& options, const FileInfo& info) const {
+    options.archivePath = disk.absolutePath(options.archivePath);
+    auto output = fs::u8path(options.archivePath);
+    auto parent = output.parent_path();
+    auto targetLock = disk.lockDirectory(parent.u8string(), FILE_ADD_FILE);
+    if (info.type == EntryType::DIRECTORY && PathValidator::within(disk.finalPath(options.sourceRoot), disk.finalPath(parent.u8string()))) {
+        throw Error(ErrorCode::INVALID_ARG, "请将归档保存在源目录之外", options.archivePath);
+    }
+    if (disk.exists(options.archivePath)) {
+        auto target = disk.fileInfo(options.archivePath);
+        if (target.id == info.id || options.overwrite == OverwritePolicy::FAIL ||
+            target.type != EntryType::REGULAR) {
+            throw Error(ErrorCode::CONFLICT, "目标归档与源相同、已存在或类型错误", options.archivePath);
+        }
+    }
+    return targetLock;
+}
+
+BackupResult ArchiveStorage::save(const BackupOptions& options, const std::vector<ScannedEntry>& entries,
+                                  ProgressReporter& progress, const CancelToken& cancel) const {
+    TemporaryArchive temp(disk, fs::u8path(options.archivePath));
     auto writer = archives.createWriter(std::move(temp.file), options.archive, temp.path);
     auto bytes = detail::writeEntries(entries, *writer, progress, cancel);
     writer->finish(cancel);
     cancel.check();
-    return {temp.commit(options), entries.size(), bytes, temp.id};
+    return {{temp.commit(options), temp.id}, entries.size(), bytes};
 }
 
 } // namespace bm
