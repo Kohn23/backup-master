@@ -50,7 +50,7 @@
 | TC21 关键 | 空目录与竞争 | 空源目录 | 按名称筛选后改为无条件备份，在还原开始后创建仅大小写不同的同名文件 | 筛选无匹配，正常备份保留空目录，还原冲突保留外部文件 |
 | TC22 关键 | 单对象限制 | 独立 v3 单文件样本和含两个顶层文件的 v3 包 | 分别预检、还原并检查目标位置 | 单文件按原名恢复，多对象包拒绝写入 |
 | TC23 重要 | 相对路径与链接 | 子目录内文件、指向源目录外文件的软链接 | 用源内相对路径筛选，到包含链接目标的位置还原 | 保留祖先目录、链接文本和目标内容，排除未选文件 |
-| TC24 重要 | 自动任务 | 定时加密任务和带名称筛选的实时任务 | 拒绝带筛选的单文件定时配置及单文件实时监测，触发两个目录任务并还原 | 两类归档均保留源目录，筛选和加密生效 |
+| TC24 重要 | 自动任务 | 定时加密任务和带名称筛选的实时任务 | 拒绝带筛选的单文件定时配置及单文件临时会话，触发两个目录任务并还原 | 两类归档均保留源目录，筛选和加密生效 |
 | TC25 关键 | 版本识别 | 版本字段为 1、2、99 的 128 字节样本 | 依次尝试还原 | 提示仅支持 v3，不创建目标 |
 | TC26 重要 | 密码提示 | 有效加密归档 | 在两个入口分别漏输和错输密码 | 提示输入密码或密码错误，不提示访问权限 |
 | TC27 关键 | 密文损坏 | 含中文与特殊字符密码的加密归档 | 修改密文首字节，分别使用正确和错误密码验证与还原 | 优先报告密文损坏，无还原输出 |
@@ -86,7 +86,17 @@
 | TC42 关键 | 完成与取消 | 手动备份执行中 | 分别请求完成后退出、取消并退出，清理期间重复关闭 | 等待完成时生成归档；取消时关闭窗口，后续不再触发自动备份 |
 | TC43 关键 | 定时与立即执行取消 | 128 MiB 单文件，Huffman 压缩 | 对立即执行请求取消，再让任务到期并在窗口选择取消退出 | 两次均取消，无新增归档，调度停止且计划仍为已启动 |
 
-### 2.8 需求与测试入口
+### 2.8 持久实时任务与存储扩展
+
+| 编号与级别 | 模块与用例 | 预置条件与输入 | 操作步骤 | 预期结果 |
+|---|---|---|---|---|
+| TC44 关键 | 备份存储 | input 下有 a 和 b，排除 b | 注入写入失败的存储实现，不提供归档路径 | 只提交根和 a，传递失败并释放任务槽 |
+| TC45 重要 | 合并窗口 | 模拟单调时钟 | 检查静默 4、5 秒及连续变化 299、300 秒，另设最小间隔 | 边界前不执行，边界时触发，最小间隔优先 |
+| TC46 关键 | 单文件实时任务 | data 初值 first，仅保留一份 | 占用备份槽后启动，释放后重启，改旁文件，再连写 second、third，停机改为 offline edit 后重启 | 旁文件不触发，连写合并，离线补备，分别还原得到 third 和 offline edit，删除任务保留归档 |
+| TC47 重要 | 实时任务管理 | GUI 目录任务和 CLI 文件任务 | 分别新建、启停、查列表，CLI 立即执行查日志，GUI 关闭后查持久状态 | 两类列表隔离，默认保留 10 份，退出不清除配置，删除任务保留归档 |
+| TC48 关键 | 取消与断线重连 | 两个实时任务，第二个使用密码 rt-key | 移走第二个源目录，阻塞首任务写入后停用并取消，重建第二个源目录和 data 文件 | 记录取消及目录错误，只有恢复的任务生成归档，解密还原得到 restored |
+
+### 2.9 需求与测试入口
 
 下表的需求编号均省略 FR- 前缀。测试入口对应 tests 目录中的 GoogleTest 用例，可用 CTest 的 -R 参数按名称筛选。
 
@@ -97,11 +107,11 @@
 | BK-05，CE-01～04 | TC04、05、08、23，FilterAndRelativeExternalLinkUseOriginalTree、ExtendedOptionsAndPassword、FilterSixClassesAndDependencies、TransformMatrixAndTamper |
 | RS-01、06 | TC06～08、18，StructSizesAndPreflight、InterruptedReplacementAndRecovery、CancelAndResidualReport、IndependentV3AndScanCancellation |
 | VF-01、02，API-01 | TC09、10，VerifyApiReportBoundsAndCancellation |
-| UI-01～04 | TC11～14、38～43，CliRoundTripAndExitCodes、GuiRoundTripProgressAndCancel |
-| AU-01、02、03 | TC15～17、24、31～43，ScheduleNamesAndLegacyMigration、RetentionNameReuseAndRename、ScheduleFileCredentialLifecycle、ScheduleRunningCancellationAndStop、SchedulerCrossProcessReload、ScheduleRevisionAndAtomicSave、CliScheduleLifecycle、GuiRoundTripProgressAndCancel、SchedulerBusySecretStop、AutomaticApiLifecycle、RetentionIdentitiesAndCount、WatcherSurvivesStartupThread、RealtimeMergesWaitsAndStops |
+| UI-01～04 | TC11～14、38～43、47，CliRoundTripAndExitCodes、GuiRoundTripProgressAndCancel |
+| AU-01、02、03 | TC15～17、24、31～48，PersistentRealtimeCancelAndReconnect、StorageReceivesSelectedEntriesWithoutArchivePath、DebounceMaximumAndMinimum、PersistentRealtimeFileRoundTrip、ScheduleNamesAndLegacyMigration、RetentionNameReuseAndRename、ScheduleFileCredentialLifecycle、ScheduleRunningCancellationAndStop、SchedulerCrossProcessReload、ScheduleRevisionAndAtomicSave、CliScheduleLifecycle、GuiRoundTripProgressAndCancel、SchedulerBusySecretStop、AutomaticApiLifecycle、RetentionIdentitiesAndCount、WatcherSurvivesStartupThread、RealtimeMergesWaitsAndStops |
 | BK-01、CE-03、04、RS-01、VF-02、API-01、UI-01～04 | TC25～30，UnsupportedArchiveVersions、EncryptedDiagnosticsBeforeRestore、CliRoundTripAndExitCodes、GuiRoundTripProgressAndCancel、TransformMatrixAndTamper |
 
-### 2.9 实际输出
+### 2.10 实际输出
 
 下列记录取自同一版本的 Debug、Release 两次执行。每个编号对应上表同号用例，断言同时检查返回值和相关数据。
 
@@ -130,7 +140,7 @@
 | TC21 | 筛选返回 BM_ERR_FILTER_EMPTY，空目录单独归档，冲突文件内容保持 keep，移除冲突后还原成功 | 通过 |
 | TC22 | v3 恢复 x，内容为 abc。多对象包被拒绝，目标未创建 | 通过 |
 | TC23 | sub/payload 内容为 abc，链接仍指向上级的 peer，未选文件不存在 | 通过 |
-| TC24 | 单文件附加筛选和实时监测均被拒，分别恢复 src/a 和 src/test.txt，实时归档排除未匹配项 | 通过 |
+| TC24 | 单文件附加筛选和临时目录监测均被拒，分别恢复 src/a 和 src/test.txt，实时归档排除未匹配项 | 通过 |
 | TC25 | 三个版本均返回 BM_ERR_UNSUPPORTED，目标不存在 | 通过 |
 | TC26 | 缺密码返回 13，错密码返回 5，GUI 和 CLI 提示与原因相符 | 通过 |
 | TC27 | 两种密码下均报告密文校验失败，返回 6，目标不存在 | 通过 |
@@ -150,6 +160,11 @@
 | TC41 | 取消后窗口仍可见。对话框按托盘可用性提供后台选项，调用托盘退出入口无需重复选择，退出后计划仍为启用状态 | 通过 |
 | TC42 | 等待后生成 finished.bkm。取消时重复关闭仍可完成清理，后续修改源未触发新归档 | 通过 |
 | TC43 | 立即执行返回取消，定时记录为取消，输出目录仍仅有原来一份归档，调度已停止，计划配置未停用 | 通过 |
+| TC44 | 接收根和 input/a，返回模拟存储错误后可再次取得任务槽 | 通过 |
+| TC45 | 4 秒未到期，5 秒到期。连续变化在第 300 秒到期，设定的最小间隔仍生效 | 通过 |
+| TC46 | 旁文件写入未增加版本。还原分别得到 third、offline edit，旧归档已淘汰，删除任务后仍有最新版本 | 通过 |
+| TC47 | GUI 创建、停止和启动成功，保留 10 份的设置与启用状态在退出后仍可查询。CLI 更新至 42 秒并成功执行，定时列表不含该任务 | 通过 |
+| TC48 | 首任务取消，目录恢复后另一任务完成加密备份，只有一份归档，解密还原内容为 restored | 通过 |
 
 使用 Release 便携包命令行程序补充检查。带首尾空格的 Course 生成 Course-20261230-150901.bkm。将另一任务改为 course 时提示同名。删除首个任务，复用 Course 名称执行一次，再改名为课程资料并执行。保留上限一份时，目录中留下原任务的归档和新任务的课程资料-20261230-150902.bkm。新归档还原后 SHA-256 与源文件一致。
 
@@ -185,14 +200,18 @@ gprof 每 10 ms 采样，压缩函数自身占 51.09%，解压函数占 20.65%�
 
 实时监测从短生命周期线程启动时曾偶发额外归档。首次目录监测请求改由常驻线程发出，启动方等待请求建立。用 TC16 检查空闲期，再通过 TC14 验证同源操作与退出。
 
+另用部署包的核心库启动自动任务宿主，从独立 CLI 进程创建 notes.txt 单文件任务，最小间隔设为 1 秒。首次写入 first，随后用 draft.tmp 原子替换为同长度的 final。生成第二份归档，还原内容为 final。停止任务并等待配置生效后再次写入，6.5 秒后仍只有两份归档。
+
 ## 6. 测试结果分析
 
 | 测试范围 | 检查内容 | 实际结果 |
 |---|---|---|
-| 功能与集成 | TC01～TC43 的输出及副作用 | 43 项通过 |
-| 全量回归 | VS 2019 v142 的 Debug 和 Release | 各 95 项通过，无跳过 |
-| 独立性 | 关闭独立验证后重新构建 Debug | 93 项通过，还原仍拒绝损坏归档 |
+| 功能与集成 | TC01～TC48 的输出及副作用 | 48 项通过 |
+| 全量回归 | VS 2019 v142 的 Debug 和 Release | 各 99 项通过，无跳过 |
+| 独立性 | 关闭独立验证后重新构建 Debug | 97 项通过，还原仍拒绝损坏归档 |
 | 并发与退出 | 同源界面流程和启动线程退出 | 12 月 27 日各连续通过 5 轮，本次随全量回归复验 |
 | 部署 | 仅保留系统搜索路径，从独立目录启动 GUI 和 CLI | 窗口初始化完成，32 MiB 数据往返一致 |
+
+Release 初次运行时，界面测试在首份归档写入期间读取到“备份中”。测试改为等待归档发布和列表刷新后确认“已启动”，全量回归后该用例连续复跑 3 次通过。关闭独立验证的并行测试中，GUI 冒烟检查与调度测试曾争用同一用户锁，统一设置 CTest 资源锁后并行复验通过。
 
 表中不同范围存在交集，不累加用例数。测试期间发现的监测启动问题已补充回归。图形界面通过隐藏窗口驱动实际控件，登录启动设置使用隔离的 INI 文件验证，未修改实际启动项。通过构造托盘可用和不可用的对话框及调用退出入口检查选项。未人工操作真实系统托盘、注销或重新登录。部署测试在已安装 MSVC 运行库的本机执行，未覆盖全新系统安装。
