@@ -94,6 +94,9 @@ TEST_F(FileFixture, CliScheduleLifecycle) {
                        "--archive-dir", base + "/out", "--interval", "60", "--encrypted", "--password-stdin"});
     auto id = output.left(36);
     ASSERT_EQ(id.size(), 36);
+    run({"schedule", "add", "--task-name", " 日常 ", "--source", base + "/src/data",
+         "--archive-dir", base + "/out", "--interval", "60"}, 1);
+    run({"schedule", "add", "--prefix", "old"}, 2);
     EXPECT_TRUE(run({"schedule", "list"}).contains(id));
     run({"schedule", "remove", "--id", id, "--revision", "0"}, 1);
     run({"schedule", "stop", "--id", id});

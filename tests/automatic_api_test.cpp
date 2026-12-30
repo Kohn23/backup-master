@@ -54,7 +54,7 @@ TEST_F(FileFixture, AutomaticApiLifecycle) {
     config.name = "任务";
     config.source_root = src.c_str();
     config.archive_dir = out.c_str();
-    config.prefix = "test";
+    config.prefix = nullptr;
     config.interval_seconds = 3600;
     config.encrypted = 1;
     config.password = "secret";
@@ -67,8 +67,10 @@ TEST_F(FileFixture, AutomaticApiLifecycle) {
     auto single = src + "/data";
     config.source_root = single.c_str();
     EXPECT_NE(bm_schedule_create(&config, 0, id, &revision, &error), BM_OK);
+    config.prefix = "test";
     EXPECT_NE(bm_realtime_start(&config, "secret", nullptr, nullptr, &cleanup.session, &error), BM_OK);
     config.source_root = src.c_str();
+    config.prefix = nullptr;
     config.password = nullptr;
     EXPECT_EQ(bm_schedule_create(&config, 0, id, &revision, &error), BM_ERR_PASSWORD);
     config.struct_size = offsetof(bm_schedule_config, password);
@@ -86,6 +88,7 @@ TEST_F(FileFixture, AutomaticApiLifecycle) {
     ASSERT_EQ(bm_schedule_remove(id, revision, &revision, &error), BM_OK);
     ASSERT_EQ(bm_scheduler_stop(&error), BM_OK);
     config.struct_size = sizeof(config);
+    config.prefix = "test";
     config.encrypted = 0;
     auto callback = [](const bm_progress*, void* data) {
         auto& state = *static_cast<Observer*>(data);

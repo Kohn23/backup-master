@@ -43,11 +43,12 @@ participant ": RetentionManager" as R
 participant ": ExecutionLog" as L
 U -> A : 配置计划与保留规则
 A -> S : addSchedule(config, expectedRevision)
-S -> S : 分配任务 UUID
+S -> S : 校验任务名称并分配 UUID
 opt [启用加密]
  S -> C : protect(id, password)
 end
 S -> D : save(configs, expectedRevision)
+D -> D : 检查名称唯一性
 D -->> S : 新版本号或错误
 break [配置冲突或保存失败]
  S -->> A : 保留原配置并报告错误

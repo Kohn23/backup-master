@@ -55,7 +55,7 @@ class ScheduleConfig {
  +taskId : UUID
  +sourceRoot : String
  +archiveDir : String
- +namePrefix : String
+ +name : String
  +enabled : Boolean
  +nextRunTime
 }

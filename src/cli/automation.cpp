@@ -128,6 +128,10 @@ int automatic(int argc, wchar_t** argv) {
         bm_free(list);
         return 0;
     }
+    if (!realtime && args.count("--prefix")) {
+        std::cerr << "定时归档使用任务名称，请使用 --task-name。\n";
+        return 2;
+    }
     if (unencrypted && (encrypted || stdinSecret || action != L"update")) throw std::invalid_argument("encryption");
     if (stdinSecret && action != L"run" && action != L"add" && action != L"update")
         throw std::invalid_argument("password");

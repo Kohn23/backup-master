@@ -17,13 +17,13 @@ void require(bool valid) {
 
 ScheduleConfig convert(const bm_schedule_config* c, bool realtime = false) {
     require(hasField(c, offsetof(bm_schedule_config, prefix), sizeof(const char*)));
-    require(c->source_root && c->archive_dir && c->prefix && (realtime || c->name));
+    require(c->source_root && c->archive_dir && (realtime ? c->prefix : c->name));
     ScheduleConfig config;
     if (c->task_id) config.taskId = c->task_id;
     if (c->name) config.name = c->name;
     config.sourceRoot = c->source_root;
     config.archiveDir = c->archive_dir;
-    config.namePrefix = c->prefix;
+    if (realtime) config.namePrefix = c->prefix;
     config.intervalSeconds = readField<uint32_t>(c, offsetof(bm_schedule_config, interval_seconds), 0);
     config.firstRun = readField<int64_t>(c, offsetof(bm_schedule_config, first_run), 0);
     config.enabled = readField<int32_t>(c, offsetof(bm_schedule_config, enabled), 1) != 0;

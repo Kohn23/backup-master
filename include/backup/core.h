@@ -159,7 +159,7 @@ typedef struct bm_schedule_config {
     const char* name;
     const char* source_root;
     const char* archive_dir;
-    const char* prefix;
+    const char* prefix; /* 仅实时监测使用，定时任务命名取 name */
     int64_t first_run;
     uint32_t interval_seconds;
     uint32_t max_count;

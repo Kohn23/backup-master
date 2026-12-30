@@ -13,8 +13,7 @@ std::string archiveName(const ScheduleConfig& c, int64_t now) {
     std::tm time{};
     if (localtime_s(&time, &now)) throw Error(ErrorCode::INVALID_ARG, "执行时间无效");
     std::ostringstream out;
-    out << c.archiveDir << "/" << c.namePrefix << "-";
-    if (!c.taskId.empty()) out << c.taskId << "-";
+    out << c.archiveDir << "/" << (c.taskId.empty() ? c.namePrefix : c.name) << "-";
     out << std::put_time(&time, "%Y%m%d-%H%M%S") << ".bkm";
     return out.str();
 }

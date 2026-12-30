@@ -32,6 +32,39 @@ bool validId(const std::string& id) {
     return true;
 }
 
+std::wstring normalizeName(std::string& name) {
+    auto first = name.find_first_not_of(" \t");
+    if (first != name.npos) name = name.substr(first, name.find_last_not_of(" \t") - first + 1);
+    try {
+        auto wide = PathValidator::validateRelativePath(name);
+        auto length = std::count_if(wide.begin(), wide.end(), [](wchar_t ch) {
+            return ch < 0xdc00 || ch > 0xdfff;
+        });
+        if (length <= 100 && name.find('/') == name.npos) return wide;
+    } catch (const Error&) {}
+    throw Error(ErrorCode::INVALID_ARG, "任务名称须为 1～100 个字符的合法 Windows 文件名");
+}
+
+// 先预留所有合法名称，避免迁移时占用后续任务的原名。
+void migrateNames(std::vector<ScheduleConfig>& configs) {
+    std::set<std::wstring, WindowsLess> names;
+    for (auto& c : configs) {
+        try {
+            if (names.insert(normalizeName(c.name)).second) continue;
+        } catch (const Error&) {}
+        c.name.clear();
+    }
+    size_t next = 1;
+    for (auto& c : configs) {
+        if (c.name.empty()) {
+            do {
+                c.name = "迁移任务-" + std::to_string(next++);
+            } while (!names.insert(PathValidator::decode(c.name)).second);
+        }
+        c.namePrefix = c.name;
+    }
+}
+
 void checkFields(const ScheduleConfig& c, bool realtime) {
     if ((!realtime && (c.name.empty() || c.firstRun < 0 || c.firstRun > 253402300799LL ||
                       !c.intervalSeconds)) || c.namePrefix.empty() || c.namePrefix.find('/') != c.namePrefix.npos ||
@@ -104,10 +137,19 @@ ScheduleConfig parseConfig(const std::string& line) {
 } // namespace
 
 void validateConfig(ScheduleConfig& c, bool realtime) {
+    if (!realtime) {
+        normalizeName(c.name);
+        c.namePrefix = c.name;
+    }
     checkFields(c, realtime);
     FileSystemAdapter disk;
     c.sourceRoot = disk.absolutePath(c.sourceRoot);
     c.archiveDir = disk.absolutePath(c.archiveDir);
+    if (!realtime) {
+        auto longest = c.archiveDir + "/" + c.name + "-20000101-000000-18446744073709551615.bkm";
+        if (disk.nativeName(longest).size() + 32 >= 32767)
+            throw Error(ErrorCode::INVALID_ARG, "归档完整路径过长，请缩短目录或任务名称");
+    }
     auto type = disk.fileInfo(c.sourceRoot).type;
     c.singleFile = type == EntryType::REGULAR;
     auto path = fs::u8path(c.sourceRoot);
@@ -178,6 +220,7 @@ ScheduleSnapshot ScheduleStore::read() const {
         result.configs.push_back(std::move(c));
     }
     require(count == result.configs.size() && !text.empty() && text.back() == '\n');
+    migrateNames(result.configs);
     return result;
 }
 
@@ -196,8 +239,12 @@ uint64_t ScheduleStore::save(const std::vector<ScheduleConfig>& configs, uint64_
     std::ostringstream out;
     out << "[schedules]\nrevision=" << expected + 1 << "\ncount=" << configs.size() << '\n';
     std::set<std::string> ids;
+    std::set<std::wstring, WindowsLess> names;
     for (size_t i = 0; i < configs.size(); ++i) {
-        auto& c = configs[i];
+        auto c = configs[i];
+        if (!names.insert(normalizeName(c.name)).second)
+            throw Error(ErrorCode::CONFLICT, "已存在同名定时任务，请使用其他名称");
+        c.namePrefix = c.name;
         checkFields(c, false);
         require(validId(c.taskId) && ids.insert(c.taskId).second);
         out << "task" << i << '=' << serializeConfig(c) << '\n';
