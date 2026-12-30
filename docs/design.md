@@ -80,7 +80,7 @@ BackupMaster 在 Windows 上离线运行。图形界面（`backup-master-gui.exe
 | 能力 | 主要对象 | 职责 |
 | --- | --- | --- |
 | 定时调度 | `BackupScheduler`、`ScheduleStore` | 保存任务配置，计算触发时间，向工作线程交接任务快照。过期任务不补跑 |
-| 实时监测 | `RealtimeBackupService`、`RealtimeSession` | 订阅目录事件，合并短时间内的变化，保留备份期间的新变化供下一轮处理 |
+| 实时监测 | RealtimeWatch、ChangeWindow、`RealtimeBackupService`、`RealtimeSession` | 订阅目录事件，合并短时间内的变化，保留备份期间的新变化供下一轮处理 |
 | 归档淘汰 | `RetentionManager` | 定时备份成功后按数量或时长淘汰本任务的旧归档，保护最新有效归档，报告删除失败项 |
 | 执行记录 | `ExecutionLog`、`ExecutionRecord` | 记录自动任务的成功、失败、取消、跳过和淘汰结果，通过文件系统适配模块追加写入日志，供调用方查询 |
 
@@ -253,9 +253,9 @@ BM_API void bm_free(void* data);
 | `bm_verify_execute` | 只读验证归档；输入 `bm_verify_options`（归档路径与可选密码），返回 `bm_verify_result`（是否有效、条目数、压缩算法、是否加密、出错条目与原因） |
 | `bm_schedule_create` / `bm_schedule_update` / `bm_schedule_remove` / `bm_schedule_list` | 创建、修改、删除、查询定时任务；创建返回任务 UUID，查询返回配置版本号，增删改提交预期版本并返回新版本。列表只输出非敏感字段 |
 | `bm_schedule_set_enabled` / `bm_schedule_execute` / `bm_schedule_cancel` / `bm_schedule_history` | 按 UUID 和版本启停，立即同步执行，或请求取消本进程指定任务。创建和更新通过结构尾部借用密码，仅在调用中使用。列表不返回密码。历史记录按 UUID 过滤后取最近指定条数。旧会话密码入口仅供兼容 |
-| `bm_scheduler_start` / `bm_scheduler_stop` | 启动与停止定时调度与执行线程；启动时加载 `schedules.ini` |
-| bm_realtime_task_create / bm_realtime_task_update / bm_realtime_task_list | 复用 bm_schedule_config、配置版本与列表释放契约，interval_seconds 为最小间隔，忽略首次时间。按 UUID 共用 bm_schedule_set_enabled、execute、cancel、history 和 remove 操作。bm_automation_list 返回两类任务，供退出判断 |
-| `bm_realtime_start` | 校验实时配置并启动监测，返回不透明会话标识；可附带自动备份的进度回调 |
+| `bm_scheduler_start` / `bm_scheduler_stop` | 启动与停止定时调度、实时监测与共享执行线程；启动时加载 `schedules.ini` |
+| bm_realtime_task_create / bm_realtime_task_update / bm_realtime_task_list | 复用 bm_schedule_config、配置版本与列表释放契约，interval_seconds 为最小间隔，忽略首次时间。图形界面和命令行默认保留 10 份，显式提供 max_count 为 0 时不限份数。按 UUID 共用 bm_schedule_set_enabled、bm_schedule_execute、bm_schedule_cancel、bm_schedule_history 和 bm_schedule_remove。bm_automation_list 返回两类任务，供退出判断 |
+| `bm_realtime_start` | 校验临时目录配置并启动监测，返回不透明会话标识；可附带自动备份的进度回调 |
 | `bm_realtime_stop` | 停止指定实时会话并等待监测及会话工作线程退出 |
 | `bm_execution_log_recent` | 查询最近的自动备份执行记录，供界面展示 |
 
@@ -282,7 +282,7 @@ BM_API void bm_free(void* data);
 
 - 图形界面通过 `CoreClient` 调用 C 接口：每次任务创建独立的取消句柄，在独立 `QThread` 中调用 `bm_backup_execute`、`bm_restore_execute`、`bm_verify_execute` 等阻塞函数；进度回调把 `bm_progress` 转换为 Qt 信号（队列连接）发送到界面线程更新 `TaskProgressDialog`，任务结束后发送结果信号。
 - `CoreClient` 调用取消接口时只调用 `bm_cancel_request`，不阻塞等待；核心库在分块边界检查取消标志并清理临时文件或回滚后返回 `BM_ERR_CANCELLED`。
-- 定时任务与实时备份通过 C 接口配置与启停，运行在核心库后台线程；实时进度回调先复制参数，再通过 Qt 队列信号更新界面，后台线程不得访问控件。界面通过定时刷新或轮询执行日志展示自动备份结果。
+- 定时任务与实时备份通过 C 接口配置与启停，运行在核心库后台线程；界面轮询任务进度，后台线程不得访问控件。界面通过定时刷新或轮询执行日志展示自动备份结果。
 - 命令行程序直接调用相同 C 接口，不经过图形界面封装；密码通过隐藏交互输入或标准输入读取后传入选项结构，进程结束前清零。
 
 ### 2.3 界面设计
@@ -306,7 +306,7 @@ BM_API void bm_free(void* data);
 
 `TrayController` 管理打开主窗口、查看定时任务和退出。选择后台运行时隐藏到可用托盘，首次提示，双击恢复。可选当前用户登录后隐藏启动，默认关闭。未运行时不补跑。外部进程负责执行时只显示归属，进度和取消限执行进程。除用户级调度锁外，执行和配置修改通过任务 UUID 命名锁互斥，停止只改变后续计划。
 
-关闭窗口（含 Alt+F4）时，MainWindow 通过 CoreClient 查询本进程负责的已启动任务、实时会话和执行中的操作。调度线程空闲、未启动计划、历史查询和外部进程的任务不要求驻留。空闲直接退出；存在自动任务时可选后台运行、退出程序或取消。执行中的手动操作、定时备份与立即备份优先，提供后台运行、完成后退出、取消并退出或返回。托盘不可用或从托盘明确退出时不提供后台选项，托盘退出仅在操作执行中确认。查询失败时提示状态未知，保留退出入口。
+关闭窗口（含 Alt+F4）时，MainWindow 通过 CoreClient 查询本进程负责的已启动任务、实时会话和执行中的操作。调度线程空闲、未启动计划、历史查询和外部进程的任务不要求驻留。空闲直接退出；存在自动任务时可选后台运行、退出程序或取消。执行中的手动操作、定时、实时与立即备份优先，提供后台运行、完成后退出、取消并退出或返回。托盘不可用或从托盘明确退出时不提供后台选项，托盘退出仅在操作执行中确认。查询失败时提示状态未知，保留退出入口。
 
 确认退出后禁用新操作，异步停止调度和实时监测。取消仅针对当前进程的手动操作和自动任务。等待管理操作、历史查询、执行线程和停止回调收尾再关闭，期间不重复询问或重启调度。系统结束会话不弹窗。退出不修改已保存的启动状态。
 
@@ -594,8 +594,8 @@ LZ77 在单个分块内进行滑动窗口压缩，窗口不跨分块以便独立
 持久实时任务与定时任务共用 BackupScheduler 和配置版本。ScheduleConfig 的 realtime 标识随配置保存，旧记录按定时处理。名称在两类任务间唯一，密码由当前用户 DPAPI 保护。每个启用任务持有一个 RealtimeWatch，停止、删除或修改配置时释放旧监测。宿主退出不修改启动状态。
 
 - 先挂接监测，再在工作线程检查基线。单文件仅监视父目录内该名称，包括重命名两端，目录递归。通知丢失时保守触发，监测失败记录并重试。
-- 首次启动或缺少可信基线时生成全量归档。重启比较最近成功记录的配置及源条目摘要和归档身份。摘要使用路径、类型、大小和写入时间等元数据，只作为离线变化线索，无法证明内容一致。在线有效事件直接触发。
-- 静默 5 秒或累计等待 300 秒后进入候选，最小间隔默认 60 秒。按轮转顺序分派，忙时保留请求，执行期间继续接收下一轮事件。停止丢弃待执行事件，正在运行的任务可以完成或取消。成功后按 UUID 和归档身份淘汰，默认保留 10 份。
+- 首次启动或缺少可信基线时生成全量归档。重启比较最近成功记录的配置及源条目摘要和归档身份。摘要对任务配置与筛选后的路径、类型、大小、链接目标、属性、创建及写入时间计算 SHA-256。记录只保存摘要，不保存文件内容。摘要只作为离线变化线索，无法证明内容一致。在线有效事件直接触发。
+- 静默 5 秒或累计等待 300 秒后进入候选，最小间隔从本次执行完成起算，默认 60 秒。监测和任务状态约每秒检查一次，监测失败 5 秒后重试。按轮转顺序分派，忙时保留请求，执行期间继续接收下一轮事件。停止丢弃待执行事件，正在运行的任务可以完成或取消。成功后按 UUID 和归档身份淘汰，默认保留 10 份。
 
 临时实时会话：
 
@@ -788,7 +788,7 @@ ctest --preset windows-msvc-release --output-on-failure
 ![图 3-10 文件系统适配与元数据处理类图](diagrams/export/design-3-10.png)
 
 - `DirectoryScanner` 与 `RestoreService` 分别通过 `MetadataService` 采集和恢复元数据。Windows 安全描述符的转换由 `MetadataService` 负责。
-- `WindowsDirectoryWatcher` 通过回调上报目录变化，事件合并与备份触发由实时会话处理。
+- `WindowsDirectoryWatcher` 通过回调上报目录变化，持久任务由 RealtimeWatch 合并事件，临时会话自行合并。
 - 只有 `BackupService` 申请和释放备份任务槽。收到 `BM_ERR_BUSY` 时，定时任务跳过本次执行，实时会话保留变化并等待。
 - 扫描器借用本次请求的进度报告器和取消标志。归档读写期间，业务服务统计已处理字节数，流管线检查取消标志。
 
@@ -929,7 +929,7 @@ BKM 将数据 CRC 放在条目头内。普通文件用同一只读句柄先分�
 
 **定时备份**
 
-`BackupScheduler` 用一个调度线程计算触发时间，一个工作线程执行定时备份与淘汰。调度线程每次只向空闲的工作线程提交一个任务快照。工作线程处理该快照期间，其他到期任务记为跳过。只有 `BackupService` 可以占用进程内备份槽。
+`BackupScheduler` 用一个调度线程计算触发时间，一个工作线程执行定时与实时备份及淘汰。调度线程每次只向空闲的工作线程提交一个任务快照。工作线程处理该快照期间，其他到期的定时任务记为跳过，实时变化保留并轮转分派。只有 `BackupService` 可以占用进程内备份槽。
 
 | `BackupScheduler` 操作 | 行为 |
 | --- | --- |
@@ -941,7 +941,7 @@ BKM 将数据 CRC 放在条目头内。普通文件用同一只读句柄先分�
 
 `schedulerLoop()` 按 `calculateNextRun(config, now)` 计算的时间等待。工作线程通过 `triggerTask(config)` 执行任务。`RetentionManager::prune(archiveDir, taskId, policy, protectedArchive)` 只在备份成功后调用，返回记录已删除文件和失败项的 `PruneReport`。触发、配置锁和淘汰规则见 2.5.7。
 
-**实时备份**
+**临时实时会话**
 
 `RealtimeBackupService` 管理实时会话。每个会话由监测线程接收变化，工作线程合并变化并调用备份服务。两个线程共享同一份待处理状态，备份执行期间监测继续运行。
 
@@ -973,11 +973,11 @@ BKM 将数据 CRC 放在条目头内。普通文件用同一只读句柄先分�
 
 `SpecialFileHandler` 通过 `isSupported(type)` 查询能力，通过 `restore(entry, destination, onCreated)` 按类型分派到符号链接、目录联接或硬链接创建函数。创建成功立即回调登记，供还原失败时回滚。无法恢复的类型返回 `BM_ERR_UNSUPPORTED`。
 
-`WindowsDirectoryWatcher` 归文件系统适配模块，持有目录句柄、监测线程与变化回调。`start(dir, onChange)` 注册监测并启动线程；`watchLoop()` 使用 `ReadDirectoryChangesW` 接收变化；`stop()` 取消 I/O、等待线程退出并释放句柄。回调只上报变化，不直接执行备份；合并策略由实时会话决定。
+`WindowsDirectoryWatcher` 归文件系统适配模块，持有目录句柄、监测线程与变化回调。`start(dir, onChange, filename)` 注册监测并启动线程；`watchLoop()` 使用 `ReadDirectoryChangesW` 接收变化；`stop()` 取消 I/O、等待线程退出并释放句柄。回调只上报变化，不直接执行备份；合并策略由持久任务或临时会话决定。
 
 #### 3.2.8 界面适配
 
-`CoreClient` 持有工作线程、当前任务状态与取消句柄。同步调用返回后释放输入，实时会话的回调上下文按 2.2.3 保留至停止完成。发送结果前复制动态字段并释放原始结果。进度和结果通过 Qt 队列信号传递。
+`CoreClient` 持有工作线程、当前任务状态与取消句柄。同步调用返回后释放输入，持久实时任务与定时任务共用进度查询、取消和异步退出流程。发送结果前复制动态字段并释放原始结果。进度和结果通过 Qt 队列信号传递。
 
 | 操作 | 行为 |
 | --- | --- |
@@ -1036,7 +1036,7 @@ BKM 将数据 CRC 放在条目头内。普通文件用同一只读句柄先分�
 
 ![图 4-5 实时监测启停与自动备份顺序图](diagrams/export/design-4-5.png)
 
-持久任务通过列表启停，宿主按 2.5.7 恢复监测并分派。临时会话步骤如下。
+持久任务通过列表启停，宿主按 2.5.7 恢复监测并分派。上述流程使用任务 UUID。临时目录会话另按以下步骤运行。
 
 1. `bm_realtime_start` 调用 `RealtimeBackupService::start` 校验目录与选项。创建会话，启动 `WindowsDirectoryWatcher` 和工作线程，返回会话标识。
 2. 监测回调通过 `onChange` 更新待处理标记和最后变化时间。静默窗口结束后，工作线程取走标记，检查停止请求，再调用备份服务。

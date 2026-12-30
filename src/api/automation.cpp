@@ -80,13 +80,25 @@ std::string_view passwordOf(const bm_schedule_config* c) {
 }
 } // namespace
 
-int32_t __cdecl bm_schedule_create(const bm_schedule_config* config, uint64_t expected,
+static ScheduleConfig taskInput(const bm_schedule_config* config, bool realtime) {
+    auto input = convert(config);
+    if (realtime) {
+        input.realtime = true;
+        input.firstRun = 0;
+        if (!input.intervalSeconds) input.intervalSeconds = 60;
+        if (!hasField(config, offsetof(bm_schedule_config, max_count), sizeof(uint32_t))) input.retention.maxCount = 10;
+    }
+    return input;
+}
+
+static int32_t createTask(bool realtime, const bm_schedule_config* config, uint64_t expected,
         char id[37], uint64_t* revision, bm_error* error) {
     return invoke(error, [&] {
         require(id && revision);
-        auto input = convert(config);
+        auto input = taskInput(config, realtime);
         auto password = passwordOf(config);
-        if (input.encrypted && password.empty() && hasField(config, offsetof(bm_schedule_config, password), sizeof(char*)))
+        if (input.encrypted && password.empty() &&
+            (realtime || hasField(config, offsetof(bm_schedule_config, password), sizeof(char*))))
             throw Error(ErrorCode::PASSWORD, "请为加密任务提供密码");
         auto task = runtime().scheduler.addSchedule(std::move(input), expected, password);
         std::memcpy(id, task.c_str(), 37);
@@ -94,13 +106,33 @@ int32_t __cdecl bm_schedule_create(const bm_schedule_config* config, uint64_t ex
     });
 }
 
-int32_t __cdecl bm_schedule_update(const bm_schedule_config* config, uint64_t expected,
+static int32_t updateTask(bool realtime, const bm_schedule_config* config, uint64_t expected,
         uint64_t* revision, bm_error* error) {
     return invoke(error, [&] {
         require(revision && config && hasField(config, offsetof(bm_schedule_config, task_id), sizeof(char*)) && config->task_id);
-        runtime().scheduler.updateSchedule(convert(config), expected, passwordOf(config));
+        runtime().scheduler.updateSchedule(taskInput(config, realtime), expected, passwordOf(config));
         *revision = expected + 1;
     });
+}
+
+int32_t __cdecl bm_schedule_create(const bm_schedule_config* config, uint64_t expected,
+        char id[37], uint64_t* revision, bm_error* error) {
+    return createTask(false, config, expected, id, revision, error);
+}
+
+int32_t __cdecl bm_schedule_update(const bm_schedule_config* config, uint64_t expected,
+        uint64_t* revision, bm_error* error) {
+    return updateTask(false, config, expected, revision, error);
+}
+
+int32_t __cdecl bm_realtime_task_create(const bm_schedule_config* config, uint64_t expected,
+        char id[37], uint64_t* revision, bm_error* error) {
+    return createTask(true, config, expected, id, revision, error);
+}
+
+int32_t __cdecl bm_realtime_task_update(const bm_schedule_config* config, uint64_t expected,
+        uint64_t* revision, bm_error* error) {
+    return updateTask(true, config, expected, revision, error);
 }
 
 int32_t __cdecl bm_schedule_remove(const char* id, uint64_t expected, uint64_t* revision, bm_error* error) {
@@ -159,7 +191,7 @@ int32_t __cdecl bm_realtime_stop(uint64_t session, bm_error* error) {
     return invoke(error, [=] { runtime().realtime.stop(session); });
 }
 
-int32_t __cdecl bm_schedule_list(bm_schedule_list_result** out, bm_error* error) {
+static int32_t listTasks(std::optional<bool> realtime, bm_schedule_list_result** out, bm_error* error) {
     return invoke(error, [&] {
         require(out != nullptr);
         auto snapshot = runtime().scheduler.listSchedules();
@@ -167,6 +199,8 @@ int32_t __cdecl bm_schedule_list(bm_schedule_list_result** out, bm_error* error)
         std::reverse(records.begin(), records.end());
         std::vector<int> codes;
         auto& configs = snapshot.configs;
+        if (realtime) configs.erase(std::remove_if(configs.begin(), configs.end(),
+            [&](const auto& c) { return c.realtime != *realtime; }), configs.end());
         size_t bytes = sizeof(bm_schedule_list_result) + configs.size() * sizeof(bm_schedule_config);
         std::vector<Fields> filters;
         std::vector<std::string> status;
@@ -201,6 +235,18 @@ int32_t __cdecl bm_schedule_list(bm_schedule_list_result** out, bm_error* error)
         }
         *out = static_cast<bm_schedule_list_result*>(block.release());
     });
+}
+
+int32_t __cdecl bm_schedule_list(bm_schedule_list_result** out, bm_error* error) {
+    return listTasks(false, out, error);
+}
+
+int32_t __cdecl bm_realtime_task_list(bm_schedule_list_result** out, bm_error* error) {
+    return listTasks(true, out, error);
+}
+
+int32_t __cdecl bm_automation_list(bm_schedule_list_result** out, bm_error* error) {
+    return listTasks(std::nullopt, out, error);
 }
 
 int32_t __cdecl bm_schedule_history(const char* id, uint32_t limit, bm_execution_list** out, bm_error* error) {

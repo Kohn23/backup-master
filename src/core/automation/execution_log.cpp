@@ -1,5 +1,6 @@
 #include "execution_log.h"
 #include "user_lock.h"
+#include "core/codec/crypto/checksum.h"
 #include "core/archive/stream/file_stream.h"
 #include <sstream>
 #include <iomanip>
@@ -18,8 +19,36 @@ std::string archiveName(const ScheduleConfig& c, int64_t now) {
     return out.str();
 }
 
+namespace {
+std::string summary(const ScheduleConfig& config, const std::vector<ScannedEntry>& entries,
+                    const CancelToken& cancel) {
+    Sha256Hasher hash;
+    auto append = [&](const std::string& text) { hash.update(text.c_str(), text.size() + 1); };
+    auto stable = config;
+    stable.enabled = true;
+    append(serializeConfig(stable));
+    for (const auto& item : entries) {
+        cancel.check();
+        const auto& e = item.entry;
+        append(e.path);
+        append(std::to_string(int(e.type)));
+        append(std::to_string(e.dataLen));
+        append(e.linkTarget.value_or(""));
+        if (e.metadata) {
+            append(std::to_string(e.metadata->lastWriteTime));
+            append(std::to_string(e.metadata->creationTime));
+            append(std::to_string(e.metadata->attributes));
+        }
+    }
+    std::ostringstream out;
+    for (auto byte : hash.final()) out << std::hex << std::setfill('0') << std::setw(2) << int(byte);
+    return out.str();
+}
+} // namespace
+
 ExecutionRecord runAutomatic(const ScheduleConfig& c, std::string_view password,
-                             BackupService& backups, ProgressReporter& progress, CancelToken* token) {
+                             BackupService& backups, ProgressReporter& progress, CancelToken* token,
+                             const ExecutionRecord* previous) {
     ExecutionRecord result;
     result.taskId = c.taskId;
     result.started = std::time(nullptr);
@@ -35,6 +64,18 @@ ExecutionRecord runAutomatic(const ScheduleConfig& c, std::string_view password,
         if (c.encrypted) {
             options.archive.cipher = CipherAlgo::AES_256_CBC;
             options.archive.password = password;
+        }
+        if (c.realtime) {
+            options.shouldStore = [&](const auto& entries) {
+                result.baseline = summary(c, entries, token ? *token : cancel);
+                if (previous && previous->baseline == result.baseline) {
+                    try {
+                        auto info = disk.fileInfo(previous->archive);
+                        result.unchanged = info.type == EntryType::REGULAR && info.id == previous->identity;
+                    } catch (const Error&) {} // 原归档缺失或不可访问，需要重建。
+                }
+                return !result.unchanged;
+            };
         }
         auto saved = backups.backup(options, progress, token ? *token : cancel);
         result.archive = saved.archivePath;
@@ -62,7 +103,9 @@ void ExecutionLog::append(ExecutionRecord record) {
     std::ostringstream line;
     line << record.time << ' ' << std::quoted(record.taskId) << ' ' << int(record.code)
          << ' ' << std::quoted(record.message) << ' ' << std::quoted(record.archive)
-         << ' ' << record.identity.first << ' ' << record.identity.second << ' ' << record.started << ' ' << record.immediate << '\n';
+         << ' ' << record.identity.first << ' ' << record.identity.second << ' ' << record.started << ' ' << record.immediate;
+    if (!record.baseline.empty()) line << ' ' << record.baseline;
+    line << '\n';
     auto bytes = line.str();
     UserLock processLock(L"log");
     FileSystemAdapter disk;
@@ -103,7 +146,9 @@ std::vector<ExecutionRecord> ExecutionLog::history() const {
         int code{};
         if (in.eof() || !(row >> r.time >> std::quoted(r.taskId) >> code >> std::quoted(r.message)
                   >> std::quoted(r.archive) >> r.identity.first >> r.identity.second) ||
-            (row.peek() != EOF && (!(row >> r.started >> r.immediate) || row.peek() != EOF)) || code < 0 || code > int(ErrorCode::INTERNAL)) continue;
+            (row.peek() != EOF && !(row >> r.started >> r.immediate)) || code < 0 || code > int(ErrorCode::INTERNAL)) continue;
+        if (row.peek() != EOF && (!(row >> r.baseline) || r.baseline.size() != 64 ||
+            r.baseline.find_first_not_of("0123456789abcdef") != std::string::npos || row.peek() != EOF)) continue;
         r.code = ErrorCode(code);
         records.push_back(std::move(r));
     }

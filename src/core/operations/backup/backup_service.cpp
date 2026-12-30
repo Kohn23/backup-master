@@ -118,6 +118,7 @@ BackupResult BackupService::backup(const BackupOptions& input, ProgressReporter&
         }
     }
 
+    if (options.shouldStore && !options.shouldStore(entries)) return {};
     return storage->save(options, entries, progress, cancel);
 }
 

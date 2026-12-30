@@ -21,6 +21,7 @@ struct ScheduleConfig {
     FilterCriteria filter;
     RetentionPolicy retention;
     bool singleFile{}, running{}, local{}, credentialError{};
+    bool realtime{};
     std::string credential;
     uint64_t processed{}, total{};
 };

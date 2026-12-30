@@ -11,6 +11,8 @@ struct BackupOptions {
     OverwritePolicy overwrite = OverwritePolicy::UNIQUE;
     FilterCriteria filter{};
     ArchiveOptions archive{};
+    // 自动任务可在扫描后比较基线，返回 false 时不创建临时归档。
+    std::function<bool(const std::vector<ScannedEntry>&)> shouldStore;
 };
 
 struct ArchiveReference {

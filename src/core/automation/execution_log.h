@@ -13,6 +13,8 @@ struct ExecutionRecord {
     FileId identity{};
     int64_t started{};
     bool immediate{};
+    std::string baseline;
+    bool unchanged{};
 };
 
 class ExecutionLog {
@@ -29,6 +31,7 @@ private:
 
 std::string archiveName(const ScheduleConfig& config, int64_t now);
 ExecutionRecord runAutomatic(const ScheduleConfig& config, std::string_view password,
-                             BackupService& backups, ProgressReporter& progress, CancelToken* token = nullptr);
+                             BackupService& backups, ProgressReporter& progress, CancelToken* token = nullptr,
+                             const ExecutionRecord* previous = nullptr);
 
 } // namespace bm

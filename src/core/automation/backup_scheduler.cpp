@@ -40,6 +40,8 @@ void BackupScheduler::modify(ScheduleConfig c, uint64_t expected, bool add, bool
     UserLock exclusive(taskName(c.taskId).c_str(), 0);
     ScheduleConfig previous;
     if (!add) previous = *it;
+    if (!add && !remove && previous.realtime != c.realtime)
+        throw Error(ErrorCode::CONFLICT, "不能改变任务类型");
     if (!remove && c.encrypted && password.empty()) {
         if (!add && !previous.encrypted) throw Error(ErrorCode::PASSWORD, "请为加密任务提供密码");
         c.credential = previous.credential;
@@ -97,6 +99,7 @@ void BackupScheduler::reload() {
     auto updated = store.load();
     auto now = std::time(nullptr);
     for (auto& config : updated.configs) {
+        if (config.realtime) continue;
         auto old = findTask(current.configs, config.taskId);
         if (old != current.configs.end() && old->enabled == config.enabled &&
             old->firstRun == config.firstRun && old->intervalSeconds == config.intervalSeconds) {
@@ -159,12 +162,44 @@ void BackupScheduler::stop() {
     }
     schedulerThread.join();
     std::lock_guard<std::mutex> lock(mutex);
+    watches.clear();
     secrets.clear();
     current = {};
 }
 
 void BackupScheduler::log(ExecutionRecord record) noexcept {
     try { records.append(std::move(record)); } catch (...) {}
+}
+
+void BackupScheduler::pollRealtime() {
+    for (auto it = watches.begin(); it != watches.end();) {
+        auto c = findTask(current.configs, it->first);
+        if (!it->second || c == current.configs.end() || !c->enabled || it->second->signature != serializeConfig(*c))
+            it = watches.erase(it);
+        else ++it;
+    }
+    for (const auto& c : current.configs) {
+        if (!c.realtime || !c.enabled) continue;
+        auto& watch = watches[c.taskId];
+        try {
+            if (!watch) watch = std::make_unique<RealtimeWatch>(c);
+            watch->poll(c);
+        } catch (const Error& e) {
+            log({0, c.taskId, e.code(), e.what()});
+        }
+    }
+    if (workerBusy || cancellation || watches.empty()) return;
+    auto it = watches.upper_bound(lastRealtime);
+    for (size_t i = 0; i < watches.size(); ++i, ++it) {
+        if (it == watches.end()) it = watches.begin();
+        if (!it->second || !it->second->ready(ChangeWindow::Clock::now())) continue;
+        job = *findTask(current.configs, it->first);
+        lastRealtime = it->first;
+        checkBaseline = it->second->take();
+        workerBusy = true;
+        changed.notify_all();
+        break;
+    }
 }
 
 void BackupScheduler::schedulerLoop(std::promise<void> started) {
@@ -180,7 +215,7 @@ void BackupScheduler::schedulerLoop(std::promise<void> started) {
                 reload();
                 auto now = std::time(nullptr);
                 for (auto& c : current.configs) {
-                    if (!c.enabled) continue;
+                    if (!c.enabled || c.realtime) continue;
                     if (c.nextRunTime <= now) {
                         if (store.load().revision != current.revision) {
                             refresh = true;
@@ -189,6 +224,7 @@ void BackupScheduler::schedulerLoop(std::promise<void> started) {
                         c.nextRunTime = calculateNextRun(c, now);
                         if (workerBusy) log({now, c.taskId, ErrorCode::BUSY, "定时工作线程忙碌，跳过本次"});
                         else {
+                            checkBaseline = false;
                             job = c;
                             workerBusy = true;
                             changed.notify_all();
@@ -196,6 +232,7 @@ void BackupScheduler::schedulerLoop(std::promise<void> started) {
                     }
                     deadline = std::min(deadline, std::chrono::system_clock::from_time_t(c.nextRunTime));
                 }
+                pollRealtime();
             } catch (...) {
                 log({0, {}, ErrorCode::IO, "无法读取任务配置，暂停分派"});
             }
@@ -215,13 +252,28 @@ void BackupScheduler::workerLoop() {
         changed.wait(lock, [&] { return stopRequested || job.has_value(); });
         if (!job) break;
         auto config = std::move(*job);
+        const bool check = checkBaseline;
         job.reset();
         lock.unlock();
-        try { triggerTask(config, false); }
-        catch (const Error& e) { log({0, config.taskId, e.code(), e.what()}); }
-        catch (...) { log({0, config.taskId, ErrorCode::IO, "定时执行或记录失败"}); }
+        ExecutionRecord result;
+        try { result = triggerTask(config, false, check); }
+        catch (const Error& e) {
+            result.code = e.code();
+            log({0, config.taskId, e.code(), e.what()});
+        } catch (...) {
+            result.code = ErrorCode::IO;
+            log({0, config.taskId, result.code, "自动执行或记录失败"});
+        }
         lock.lock();
+        auto watch = watches.find(config.taskId);
+        if (watch != watches.end() && watch->second && watch->second->signature == serializeConfig(config))
+            watch->second->complete(result.code, config.intervalSeconds, check, result.unchanged);
         workerBusy = false;
+        // 定时任务即使每秒到期，也在完成后为实时任务留出分派机会。
+        if (!watches.empty() && result.code != ErrorCode::BUSY) {
+            refresh = true;
+            changed.notify_all();
+        }
     }
 }
 
@@ -260,14 +312,14 @@ void BackupScheduler::execute(const std::string& id) {
     if (result.code != ErrorCode::OK) throw Error(result.code, result.message);
 }
 
-ExecutionRecord BackupScheduler::triggerTask(const ScheduleConfig& config, bool immediate) {
+ExecutionRecord BackupScheduler::triggerTask(const ScheduleConfig& config, bool immediate, bool check) {
     const auto& id = config.taskId;
     UserLock exclusive(taskName(id).c_str(), 0);
     auto token = std::make_shared<CancelToken>();
     std::shared_ptr<SessionSecret> secret;
     {
         std::lock_guard<std::mutex> lock(mutex);
-        if (cancellation || (immediate && workerBusy)) throw Error(ErrorCode::BUSY, "定时任务忙碌");
+        if (cancellation || (immediate && workerBusy)) throw Error(ErrorCode::BUSY, "自动任务忙碌");
         auto snapshot = store.load();
         auto it = findTask(snapshot.configs, id);
         if (it == snapshot.configs.end() || serializeConfig(*it) != serializeConfig(config))
@@ -302,7 +354,19 @@ ExecutionRecord BackupScheduler::triggerTask(const ScheduleConfig& config, bool 
         processed = done;
         total = size;
     });
-    auto result = runAutomatic(config, secret ? secret->get() : std::string_view{}, backups, progress, token.get());
+    std::optional<ExecutionRecord> previous;
+    if (check) {
+        auto history = records.history();
+        for (auto it = history.rbegin(); it != history.rend(); ++it) {
+            if (it->taskId == id && it->code == ErrorCode::OK && !it->archive.empty()) {
+                previous = *it;
+                break;
+            }
+        }
+    }
+    auto result = runAutomatic(config, secret ? secret->get() : std::string_view{}, backups, progress,
+                               token.get(), previous ? &*previous : nullptr);
+    if (result.unchanged || (config.realtime && !immediate && result.code == ErrorCode::BUSY)) return result;
     result.immediate = immediate;
     records.append(result);
     if (result.code != ErrorCode::OK || (!config.retention.maxCount && !config.retention.maxAgeDays)) return result;

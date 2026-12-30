@@ -36,6 +36,7 @@ class BackupScheduler {
  +execute(id)
  +cancel(id)
  -schedulerLoop()
+ -pollRealtime()
  -triggerTask(config)
  -calculateNextRun(config, now)
 }
@@ -51,6 +52,7 @@ class ScheduleStore {
 }
 class ScheduleConfig {
  +singleFile : bool
+ +realtime : bool
  +credential : string
  +taskId : UUID
  +sourceRoot : String

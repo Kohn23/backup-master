@@ -127,6 +127,7 @@ ScheduleConfig parseConfig(const std::string& line) {
     if (in.peek() != EOF) {
         require(bool(in >> c.singleFile >> std::quoted(c.credential)));
         require(c.credential.empty() || (c.encrypted && validId(c.credential)));
+        if (in.peek() != EOF) require(bool(in >> c.realtime) && c.realtime);
         require(in.peek() == EOF && serializeConfig(c) == line);
     } else {
         require(serializeConfig(c) == line + " 0 \"\"");
@@ -155,7 +156,7 @@ void validateConfig(ScheduleConfig& c, bool realtime) {
     auto path = fs::u8path(c.sourceRoot);
     if (path.filename().empty() || (path.root_name().wstring().size() > 2 && path.relative_path() == path.filename()) ||
         (type != EntryType::DIRECTORY && !c.singleFile) || (c.singleFile && (realtime || !c.filter.empty()))) {
-        throw Error(ErrorCode::INVALID_ARG, "请选择普通文件或非根目录，单文件不能筛选或实时监控");
+        throw Error(ErrorCode::INVALID_ARG, "请选择普通文件或非根目录，单文件不能筛选或开启临时目录监测");
     }
     auto source = c.singleFile ? disk.openRead(c.sourceRoot) : disk.lockDirectory(c.sourceRoot, FILE_LIST_DIRECTORY);
     auto destination = disk.lockDirectory(c.archiveDir, FILE_ADD_FILE);
@@ -187,6 +188,7 @@ std::string serializeConfig(const ScheduleConfig& c) {
     opt(f.after);
     opt(f.before);
     out << ' ' << c.singleFile << ' ' << std::quoted(c.credential);
+    if (c.realtime) out << " 1";
     auto text = out.str();
     if (text.find_first_of("\r\n") != text.npos || text.find('\0') != text.npos) {
         throw Error(ErrorCode::INVALID_ARG, "任务参数含非法字符");
@@ -243,7 +245,7 @@ uint64_t ScheduleStore::save(const std::vector<ScheduleConfig>& configs, uint64_
     for (size_t i = 0; i < configs.size(); ++i) {
         auto c = configs[i];
         if (!names.insert(normalizeName(c.name)).second)
-            throw Error(ErrorCode::CONFLICT, "已存在同名定时任务，请使用其他名称");
+            throw Error(ErrorCode::CONFLICT, "已存在同名任务，请使用其他名称");
         c.namePrefix = c.name;
         checkFields(c, false);
         require(validId(c.taskId) && ids.insert(c.taskId).second);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "retention_manager.h"
+#include "realtime_watch.h"
 #include <condition_variable>
 #include <thread>
 #include <map>
@@ -30,7 +31,8 @@ private:
     void modify(ScheduleConfig config, uint64_t expected, bool add, bool remove, std::string_view password = {});
     void schedulerLoop(std::promise<void> started);
     void workerLoop();
-    ExecutionRecord triggerTask(const ScheduleConfig& config, bool immediate);
+    ExecutionRecord triggerTask(const ScheduleConfig& config, bool immediate, bool check = false);
+    void pollRealtime();
     void reload();
     void log(ExecutionRecord record) noexcept;
 
@@ -45,6 +47,9 @@ private:
     bool stopRequested{}, workerBusy{}, refresh{};
     ScheduleSnapshot current;
     std::optional<ScheduleConfig> job;
+    std::map<std::string, std::unique_ptr<RealtimeWatch>> watches;
+    std::string lastRealtime;
+    bool checkBaseline{};
     std::string active;
     std::shared_ptr<CancelToken> cancellation;
     uint64_t processed{}, total{};

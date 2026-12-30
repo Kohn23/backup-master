@@ -204,6 +204,14 @@ typedef struct bm_execution_list {
 
 /* 列表由库整体分配，调用方对返回的顶层指针调用一次 bm_free。
    新建时 id 指向至少 37 字节的缓冲区。增删改成功后写回新版本。 */
+/* 持久实时任务复用任务配置。interval_seconds 表示最小间隔，0 使用 60 秒。
+   两类任务共享版本和 UUID 操作。列表使用 bm_free 整体释放。 */
+BM_API int32_t __cdecl bm_realtime_task_list(bm_schedule_list_result** out, bm_error* error);
+BM_API int32_t __cdecl bm_realtime_task_create(const bm_schedule_config* config, uint64_t expected,
+    char id[37], uint64_t* revision, bm_error* error);
+BM_API int32_t __cdecl bm_realtime_task_update(const bm_schedule_config* config, uint64_t expected,
+    uint64_t* revision, bm_error* error);
+BM_API int32_t __cdecl bm_automation_list(bm_schedule_list_result** out, bm_error* error);
 BM_API int32_t __cdecl bm_schedule_list(bm_schedule_list_result** out, bm_error* error);
 BM_API int32_t __cdecl bm_schedule_create(const bm_schedule_config* config, uint64_t expected,
     char id[37], uint64_t* revision, bm_error* error);
