@@ -122,4 +122,47 @@ TEST_F(FileFixture, ScheduleFileCredentialLifecycle) {
     EXPECT_FALSE(fs.exists(key));
 }
 
+TEST_F(FileFixture, ScheduleRunningCancellationAndStop) {
+    TaskCoordinator coordinator;
+    ArchiveFactory factory;
+    BackupService backups(coordinator, factory);
+    ExecutionLog log(root);
+    BackupScheduler scheduler(root, backups, log);
+    ScheduleConfig config;
+    config.sourceRoot = root + "/single";
+    config.archiveDir = root + "/out";
+    fs.createDirectory(config.archiveDir);
+    config.name = config.namePrefix = "cancel";
+    config.intervalSeconds = 3600;
+    config.compression = CompressionAlgo::HUFFMAN;
+    put(config.sourceRoot, std::string(16 * 1024 * 1024, 'c'));
+    auto id = scheduler.addSchedule(config, 0);
+    for (int round = 0; round < 2; ++round) {
+        auto task = std::async(std::launch::async, [&] {
+            try { scheduler.execute(id); }
+            catch (const Error& e) { return e.code(); }
+            return ErrorCode::OK;
+        });
+        ScheduleConfig active;
+        for (int i = 0; i < 400; ++i) {
+            active = scheduler.listSchedules().configs.at(0);
+            if (active.running && active.local) break;
+            Sleep(5);
+        }
+        ASSERT_TRUE(active.running && active.local);
+        EXPECT_THROW(scheduler.removeSchedule(id, 1), Error);
+        EXPECT_THROW(scheduler.updateSchedule(active, 1), Error);
+        EXPECT_THROW(scheduler.execute(id), Error);
+        EXPECT_THROW(scheduler.cancel("wrong-id"), Error);
+        if (round) scheduler.setEnabled(id, false, 1);
+        scheduler.cancel(id);
+        EXPECT_EQ(task.get(), ErrorCode::CANCELLED);
+        auto after = scheduler.listSchedules().configs.at(0);
+        EXPECT_FALSE(after.running);
+        EXPECT_EQ(after.enabled, !round);
+        EXPECT_TRUE(fs.enumerate(config.archiveDir).empty());
+        EXPECT_EQ(log.queryRecent().front().code, ErrorCode::CANCELLED);
+    }
+}
+
 } // namespace bm::test

@@ -195,7 +195,8 @@ public:
         }
         connect(add, &QPushButton::clicked, this, [this] {
             auto snapshot = list;
-            if (snapshot) ScheduleEditDialog(this, nullptr, snapshot->revision).exec();
+            if (snapshot && ScheduleEditDialog(this, nullptr, snapshot->revision).exec() == QDialog::Accepted)
+                message->setText("任务已保存");
             refresh();
         });
         connect(table, &QTableView::doubleClicked, this, [this](QModelIndex cell) {
@@ -290,7 +291,9 @@ private:
             action = selected->text();
         }
         int code = 0;
-        if (action == "编辑") ScheduleEditDialog(this, &c, rev).exec();
+        if (action == "编辑") {
+            if (ScheduleEditDialog(this, &c, rev).exec() == QDialog::Accepted) message->setText("任务已保存");
+        }
         else if (action == "详情") ScheduleDetailDialog(this, c).exec();
         else if (action == "执行记录") ScheduleHistoryDialog(this, c.task_id).exec();
         else if (action == "删除") {

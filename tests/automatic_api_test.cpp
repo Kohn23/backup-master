@@ -57,6 +57,7 @@ TEST_F(FileFixture, AutomaticApiLifecycle) {
     config.prefix = "test";
     config.interval_seconds = 3600;
     config.encrypted = 1;
+    config.password = "secret";
     bm_filter filter{"name", "*.txt"};
     config.filters = &filter;
     config.filter_count = 1;
@@ -68,6 +69,9 @@ TEST_F(FileFixture, AutomaticApiLifecycle) {
     EXPECT_NE(bm_schedule_create(&config, 0, id, &revision, &error), BM_OK);
     EXPECT_NE(bm_realtime_start(&config, "secret", nullptr, nullptr, &cleanup.session, &error), BM_OK);
     config.source_root = src.c_str();
+    config.password = nullptr;
+    EXPECT_EQ(bm_schedule_create(&config, 0, id, &revision, &error), BM_ERR_PASSWORD);
+    config.struct_size = offsetof(bm_schedule_config, password);
     ASSERT_EQ(bm_schedule_create(&config, 0, id, &revision, &error), BM_OK) << error.message;
     ASSERT_EQ(bm_scheduler_start(&error), BM_OK);
     ASSERT_EQ(bm_schedule_set_secret(id, "secret", &error), BM_OK);
@@ -81,6 +85,7 @@ TEST_F(FileFixture, AutomaticApiLifecycle) {
     EXPECT_EQ(bm_schedule_remove(id, 1, &revision, &error), BM_ERR_CONFLICT);
     ASSERT_EQ(bm_schedule_remove(id, revision, &revision, &error), BM_OK);
     ASSERT_EQ(bm_scheduler_stop(&error), BM_OK);
+    config.struct_size = sizeof(config);
     config.encrypted = 0;
     auto callback = [](const bm_progress*, void* data) {
         auto& state = *static_cast<Observer*>(data);

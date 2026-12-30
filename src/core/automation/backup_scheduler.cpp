@@ -40,7 +40,11 @@ void BackupScheduler::modify(ScheduleConfig c, uint64_t expected, bool add, bool
     UserLock exclusive(taskName(c.taskId).c_str(), 0);
     ScheduleConfig previous;
     if (!add) previous = *it;
-    if (!remove && c.encrypted && password.empty()) c.credential = previous.credential;
+    if (!remove && c.encrypted && password.empty()) {
+        if (!add && !previous.encrypted) throw Error(ErrorCode::PASSWORD, "请为加密任务提供密码");
+        c.credential = previous.credential;
+        if (!c.credential.empty()) credentials.read(c);
+    }
     else c.credential.clear();
     if (!remove && c.encrypted && !password.empty()) c.credential = credentials.protect(c.taskId, password);
     try {
@@ -84,6 +88,7 @@ void BackupScheduler::setSessionSecret(const std::string& id, std::string_view p
     reload();
     auto it = findTask(current.configs, id);
     if (it == current.configs.end() || !it->encrypted) throw Error(ErrorCode::INVALID_ARG, "未找到加密任务");
+    if (!it->credential.empty()) throw Error(ErrorCode::INVALID_ARG, "请编辑任务以更新本地凭据");
     if (password.empty()) secrets.erase(id);
     else secrets[id] = std::make_shared<SessionSecret>(password);
 }
@@ -100,7 +105,7 @@ void BackupScheduler::reload() {
     }
     for (auto it = secrets.begin(); it != secrets.end();) {
         auto found = findTask(updated.configs, it->first);
-        if (found == updated.configs.end() || !found->encrypted) it = secrets.erase(it);
+        if (found == updated.configs.end() || !found->encrypted || !found->credential.empty()) it = secrets.erase(it);
         else ++it;
     }
     current = std::move(updated);
@@ -120,7 +125,7 @@ ScheduleSnapshot BackupScheduler::listSchedules() {
         }
         if (c.encrypted && !secrets.count(c.taskId)) {
             try { credentials.read(c); }
-            catch (const Error&) { c.credentialError = true; c.nextRunTime = 0; }
+            catch (const Error&) { c.credentialError = true; c.enabled = false; c.nextRunTime = 0; }
         }
     }
     return snapshot;
@@ -243,7 +248,15 @@ void BackupScheduler::execute(const std::string& id) {
     auto snapshot = store.load();
     auto it = findTask(snapshot.configs, id);
     if (it == snapshot.configs.end()) throw Error(ErrorCode::NOT_FOUND, "任务不存在");
-    auto result = triggerTask(*it, true);
+    ExecutionRecord result;
+    try { result = triggerTask(*it, true); }
+    catch (const Error& error) {
+        ExecutionRecord failed{std::time(nullptr), id, error.code(), error.what()};
+        failed.immediate = true;
+        failed.started = failed.time;
+        log(std::move(failed));
+        throw;
+    }
     if (result.code != ErrorCode::OK) throw Error(result.code, result.message);
 }
 
@@ -260,7 +273,7 @@ ExecutionRecord BackupScheduler::triggerTask(const ScheduleConfig& config, bool 
         if (it == snapshot.configs.end() || serializeConfig(*it) != serializeConfig(config))
             throw Error(ErrorCode::CONFLICT, "任务已修改，跳过本次");
         if (config.encrypted) {
-            if (secrets.count(id)) secret = secrets.at(id);
+            if (config.credential.empty() && secrets.count(id)) secret = secrets.at(id);
             else {
                 try { secret = credentials.read(config); }
                 catch (const Error&) {

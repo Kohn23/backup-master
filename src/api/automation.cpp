@@ -84,7 +84,11 @@ int32_t __cdecl bm_schedule_create(const bm_schedule_config* config, uint64_t ex
         char id[37], uint64_t* revision, bm_error* error) {
     return invoke(error, [&] {
         require(id && revision);
-        auto task = runtime().scheduler.addSchedule(convert(config), expected, passwordOf(config));
+        auto input = convert(config);
+        auto password = passwordOf(config);
+        if (input.encrypted && password.empty() && hasField(config, offsetof(bm_schedule_config, password), sizeof(char*)))
+            throw Error(ErrorCode::PASSWORD, "请为加密任务提供密码");
+        auto task = runtime().scheduler.addSchedule(std::move(input), expected, password);
         std::memcpy(id, task.c_str(), 37);
         *revision = expected + 1;
     });

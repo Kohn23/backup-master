@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <atomic>
 #include <thread>
+#include <ctime>
 #include <vector>
 #include <charconv>
 
@@ -86,9 +87,10 @@ int automatic(int argc, wchar_t** argv) {
     if (action == L"log" && argc == 3) return listLog();
     std::map<std::string, std::string> args;
     std::vector<std::pair<std::string, std::string>> fields;
-    bool encrypted = false, stdinSecret = false, disabled = false;
+    bool encrypted = false, stdinSecret = false, disabled = false, unencrypted = false;
     for (int i = 3; i < argc; ++i) {
         auto key = std::filesystem::path(argv[i]).u8string();
+        if (key == "--unencrypted") { unencrypted = true; continue; }
         if (key == "--encrypted") { encrypted = true; continue; }
         if (key == "--disabled") { disabled = true; continue; }
         if (key == "--password-stdin") { stdinSecret = true; continue; }
@@ -117,12 +119,14 @@ int automatic(int argc, wchar_t** argv) {
             std::cout << item.task_id << " " << item.name << " "
                       << (item.running ? "备份中" : item.credential_error ? "未启动（请补录密码）" :
                           item.enabled ? "已启动" : "未启动")
+                      << (item.encrypted ? " 加密" : "")
                       << (item.single_file ? " 文件 " : " 目录 ") << item.source_root << " -> " << item.archive_dir
                       << " 周期 " << item.interval_seconds << " 秒 下次 " << item.next_run << " " << item.last_status << '\n';
         }
         bm_free(list);
         return 0;
     }
+    if (unencrypted && (encrypted || stdinSecret || action != L"update")) throw std::invalid_argument("encryption");
     if (stdinSecret && action != L"run" && action != L"add" && action != L"update")
         throw std::invalid_argument("password");
     auto id = args["--id"];
@@ -155,6 +159,7 @@ int automatic(int argc, wchar_t** argv) {
     c.prefix = args.count("--prefix") ? args["--prefix"].c_str() : "backup";
     if (args.count("--interval")) c.interval_seconds = uint32_t(numeric(args["--interval"]));
     if (args.count("--first")) c.first_run = numeric(args["--first"], 253402300799LL);
+    else if (action == L"add") c.first_run = std::time(nullptr) + c.interval_seconds;
     if (args.count("--max-count")) c.max_count = uint32_t(numeric(args["--max-count"]));
     if (args.count("--max-age-days")) c.max_age_days = uint32_t(numeric(args["--max-age-days"]));
     const std::map<std::string, int> algos{{"",0},{"none",0},{"rle",1},{"huffman",2},{"lz77",3}};
@@ -178,11 +183,21 @@ int automatic(int argc, wchar_t** argv) {
     if (action == L"add" && encrypted && !stdinSecret) throw std::invalid_argument("password");
     uint64_t revision{};
     if (args.count("--revision")) revision = numeric(args.at("--revision"), UINT64_MAX);
-    else {
+    if (!args.count("--revision") || action == L"update") {
         bm_schedule_list_result* list{};
         auto code = bm_schedule_list(&list, &error);
         if (code) return status(code, error);
-        revision = list->revision;
+        if (!args.count("--revision")) revision = list->revision;
+        if (action == L"update") {
+            for (uint64_t i = 0; i < list->count; ++i) {
+                auto& old = list->items[i];
+                if (id != old.task_id) continue;
+                if (!unencrypted && !c.encrypted) c.encrypted = old.encrypted;
+                if (!disabled) c.enabled = old.enabled;
+                if (!args.count("--first")) c.first_run = old.first_run;
+                break;
+            }
+        }
         bm_free(list);
     }
     int code;

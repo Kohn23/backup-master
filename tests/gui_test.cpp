@@ -27,7 +27,7 @@ TEST_F(FileFixture, GuiRoundTripProgressAndCancel) {
         env.insert("LOCALAPPDATA", QString::fromStdString(root));
         child.setProcessEnvironment(env);
         child.start(QString::fromWCharArray(exe), {"--gtest_filter=FileFixture.GuiRoundTripProgressAndCancel"});
-        ASSERT_TRUE(child.waitForFinished(24000));
+        ASSERT_TRUE(child.waitForFinished(45000));
         ASSERT_EQ(child.exitCode(), 0) << child.readAllStandardOutput().constData();
         return;
     }
@@ -41,6 +41,33 @@ TEST_F(FileFixture, GuiRoundTripProgressAndCancel) {
     ASSERT_TRUE(login.enabled());
     ASSERT_TRUE(login.setEnabled(false));
     MainWindow window(false);
+    // 不进入定时页面，验证另一进程创建的任务仍能被主窗口自动接管。
+    auto cli = QCoreApplication::applicationDirPath() + "/backup-master.exe";
+    auto run = [&](QStringList args) {
+        QProcess process;
+        process.start(cli, args);
+        EXPECT_TRUE(process.waitForFinished(8000));
+        EXPECT_EQ(process.exitCode(), 0) << process.readAllStandardError().constData();
+        return QString::fromUtf8(process.readAllStandardOutput());
+    };
+    auto inputFile = root + "/timer.txt";
+    put(inputFile, "scheduled");
+    fs.createDirectory(root + "/scheduled");
+    auto id = run({"schedule", "add", "--task-name", "跨入口", "--source", QString::fromStdString(inputFile),
+        "--archive-dir", QString::fromStdString(root + "/scheduled"), "--interval", "1"}).left(36);
+    ASSERT_EQ(id.size(), 36);
+    for (int i = 0; i < 140; ++i) {
+        bm_execution_list* records{};
+        ASSERT_EQ(bm_schedule_history(id.toUtf8().constData(), 1, &records, nullptr), BM_OK);
+        bool ready = records->count && records->items[0].code == BM_OK && !records->items[0].immediate;
+        bm_free(records);
+        if (ready) break;
+        Sleep(50);
+    }
+    run({"schedule", "stop", "--id", id});
+    ASSERT_TRUE(run({"schedule", "log", "--id", id}).contains("备份成功"));
+    ASSERT_FALSE(fs.enumerate(root + "/scheduled").empty());
+    run({"schedule", "remove", "--id", id});
     window.setAttribute(Qt::WA_DontShowOnScreen);
     window.show();
     auto field = [&](const char* id) { return window.findChild<QLineEdit*>(id); };

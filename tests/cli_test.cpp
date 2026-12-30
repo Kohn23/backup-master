@@ -98,12 +98,15 @@ TEST_F(FileFixture, CliScheduleLifecycle) {
     run({"schedule", "remove", "--id", id, "--revision", "0"}, 1);
     run({"schedule", "stop", "--id", id});
     EXPECT_TRUE(run({"schedule", "list"}).contains("未启动"));
+    run({"schedule", "update", "--id", id, "--source", base + "/src/data", "--task-name", "修改",
+         "--archive-dir", base + "/out", "--interval", "120"});
+    EXPECT_TRUE(run({"schedule", "list"}).contains("未启动 加密"));
     run({"schedule", "execute", "--id", id});
     EXPECT_TRUE(run({"schedule", "log", "--id", id}).contains("备份成功"));
     EXPECT_TRUE(run({"schedule", "list"}).contains("未启动"));
     run({"schedule", "start", "--id", id});
     EXPECT_TRUE(run({"schedule", "list"}).contains("已启动"));
-    run({"schedule", "remove", "--id", id, "--revision", "3"});
+    run({"schedule", "remove", "--id", id, "--revision", "4"});
     EXPECT_EQ(fs.enumerate(root + "/out").size(), 1u);
     EXPECT_FALSE(run({"schedule", "list"}).contains(id));
     run({"schedule", "log"});

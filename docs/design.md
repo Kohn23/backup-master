@@ -969,7 +969,7 @@ BKM 将数据 CRC 放在条目头内。普通文件用同一只读句柄先分�
 | 操作 | 行为 |
 | --- | --- |
 | `runBackup(options)` / `runRestore(options)` / `runVerify(options)` | 把选项填充为 C 结构体，创建取消句柄，在工作线程调用对应 `bm_*_execute`，结束后发出 `taskFinished` |
-| `scheduleAdd(config)` / `scheduleList()` / `scheduleRemove(id)` / `scheduleExecute(id)` | 调用定时任务相关 C 接口，在界面线程同步返回结果（核心库内部已加锁） |
+| `scheduleExecute(id, done)` | 独立线程执行一次，主线程接收结果。任务表与编辑窗口调用配置接口，刷新时取得执行状态和进度 |
 | `realtimeStart(config)` / `realtimeStop(id)` | 在工作线程调用实时备份 C 接口并返回会话标识或错误 |
 | `cancelCurrent()` | 调用 `bm_cancel_request` 请求取消当前任务，不阻塞界面线程 |
 | `onProgress(info)` | 进度回调静态入口，把 `bm_progress` 的副本打包为信号跨线程投递到界面线程 |

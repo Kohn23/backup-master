@@ -137,6 +137,8 @@ Set-Location .\build\v142\windows-msvc-release\Release
 .\backup-master.exe schedule run
 ```
 
+新建默认启动，到下一计划点才执行。只保存可用 `--disabled`。立即备份不改变启动状态或原周期。用 `schedule update` 更新时提供完整的源、目标、名称、周期和处理选项，省略加密选项会保持原加密状态。加密任务使用 `--password-stdin` 设置密码，由当前 Windows 用户的 DPAPI 保护。显式传入 `--unencrypted` 可关闭加密。旧任务首次需补录密码，旧归档仍需原密码。
+
 保存配置后，调度器运行期间才会按时执行任务。图形界面启动时会自动接管定时任务，关闭窗口可驻留托盘。若图形界面正在运行，无需再运行 `schedule run`。调度期间可在另一个终端查询列表和日志。
 
 #### 实时备份

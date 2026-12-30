@@ -50,9 +50,9 @@ class VerifyPage {
  +showResult()
 }
 class SchedulePage {
- -schedules
- +saveSchedule()
- +removeSchedule()
+ -model : ScheduleTableModel
+ +refresh()
+ -operate(row, menu)
 }
 class RealtimePage {
  -watchDir
@@ -64,10 +64,7 @@ class CoreClient {
  +runBackup(options)
  +runRestore(options)
  +runVerify(options)
- +scheduleAdd(config)
- +scheduleList()
- +scheduleRemove(id)
- +scheduleExecute(id)
+ +scheduleExecute(id, done)
  +realtimeStart(config)
  +realtimeStop(id)
  +cancelCurrent()
@@ -89,7 +86,19 @@ MainWindow *-- SchedulePage
 MainWindow *-- TrayController
 class TrayController {
  +restore()
+ +hideWindow(notify)
 }
+class LoginStartup {
+ +enabled()
+ +setEnabled(on)
+}
+class ScheduleTableModel {
+ +setTask(row, config)
+}
+class ScheduleProgressDialog {
+ +display(config)
+}
+SchedulePage ..> LoginStartup
 SchedulePage ..> ScheduleEditDialog
 SchedulePage ..> ScheduleHistoryDialog
 SchedulePage ..> ScheduleProgressDialog
