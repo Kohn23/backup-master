@@ -84,7 +84,7 @@ BackupMaster 在 Windows 上离线运行。图形界面（`backup-master-gui.exe
 | 归档淘汰 | `RetentionManager` | 定时备份成功后按数量或时长淘汰本任务的旧归档，保护最新有效归档，报告删除失败项 |
 | 执行记录 | `ExecutionLog`、`ExecutionRecord` | 记录自动任务的成功、失败、取消、跳过和淘汰结果，通过文件系统适配模块追加写入日志，供调用方查询 |
 
-定时配置保存在 `%LOCALAPPDATA%\BackupMaster\schedules.ini`。会话密码仅保存在进程内存中，重启后须重新提供。缺少密码时记录失败，不调用备份服务。
+定时配置保存在 `%LOCALAPPDATA%\BackupMaster\schedules.ini`。旧任务按目录读取。加密任务使用独立的 `CredentialStore`，当前用户 DPAPI 保护密码，任务 UUID 绑定密文。先写新凭据，再原子切换配置引用，保存失败撤销新凭据，成功后清理被替换或删除的凭据。凭据缺失或损坏时显示未启动并提示编辑补录，禁止降级。旧加密任务须补录一次，换密不影响已有归档。
 
 #### 2.1.5 打包与解包模块
 
@@ -251,8 +251,8 @@ BM_API void bm_free(void* data);
 | `bm_backup_execute` | 执行一次备份；输入 `bm_backup_options`（手动指定普通文件或目录、归档路径、覆盖策略、压缩算法、可选密码与筛选条件），返回 `bm_backup_result`（归档路径、条目数、数据字节数） |
 | `bm_restore_execute` | 执行一次还原；输入 `bm_restore_options`（归档路径、目标目录、可选密码、元数据恢复模式），返回 `bm_restore_result`（恢复文件数、目录数、链接数、元数据警告列表、失败或取消时的回滚报告）。末尾追加 UTF-8 路径指针 `actual_path`，仅在调用方容量足够且成功时返回，由调用方用 `bm_free` 释放 |
 | `bm_verify_execute` | 只读验证归档；输入 `bm_verify_options`（归档路径与可选密码），返回 `bm_verify_result`（是否有效、条目数、压缩算法、是否加密、出错条目与原因） |
-| `bm_schedule_create` / `bm_schedule_update` / `bm_schedule_remove` / `bm_schedule_list` | 创建、修改、删除、查询定时任务；创建返回任务 UUID，查询返回配置版本号，增删改提交预期版本并返回新版本。配置结构不含密码字段 |
-| `bm_schedule_set_secret` | 为指定定时任务设置当前进程内存中的会话密码，不落盘 |
+| `bm_schedule_create` / `bm_schedule_update` / `bm_schedule_remove` / `bm_schedule_list` | 创建、修改、删除、查询定时任务；创建返回任务 UUID，查询返回配置版本号，增删改提交预期版本并返回新版本。列表只输出非敏感字段 |
+| `bm_schedule_set_enabled` / `bm_schedule_execute` / `bm_schedule_cancel` | 按 UUID 和版本启停，立即同步执行，或请求取消本进程指定任务。创建和更新通过结构尾部借用密码，仅在调用中使用。列表不返回密码。旧会话密码入口仅供兼容 |
 | `bm_scheduler_start` / `bm_scheduler_stop` | 启动与停止定时调度与执行线程；启动时加载 `schedules.ini` |
 | `bm_realtime_start` | 校验实时配置并启动监测，返回不透明会话标识；可附带自动备份的进度回调 |
 | `bm_realtime_stop` | 停止指定实时会话并等待监测及会话工作线程退出 |
@@ -298,7 +298,11 @@ BM_API void bm_free(void* data);
 | 筛选对话框 | 包含/排除路径列表、文件类型复选框（普通文件、目录、软链接、硬链接、管道、设备、套接字）、名称通配符列表、修改时间起止、文件大小起止、属主 SID/名称输入 | 由备份页“筛选”按钮打开；空白条件表示不限制；确认后生成筛选条件并显示已启用标记 |
 | 还原页 | 归档文件选择框、还原位置选择框、解密密码框（归档加密时启用）、元数据恢复模式（不恢复 / 默认 / 严格）、开始还原按钮 | 提示同名冲突，成功显示实际路径；默认模式为“默认”；还原完成后显示成功摘要与元数据警告列表 |
 | 验证页 | 归档文件选择框、解密密码框、开始验证按钮 | 只读操作，不修改归档；结果区显示条目数、压缩算法、是否加密或出错条目与原因 |
-| 定时备份页 | 任务列表、任务配置区（名称、源目录、归档目录、文件名前缀、周期、首次执行时间、压缩、筛选、覆盖策略、保留份数、保留天数、启用开关、加密复选框与密码框）、新建/保存/删除按钮 | 任务列表显示下次执行时间与启用状态；密码只保存在内存中并提示“重启程序后需重新输入” |
+| 定时备份页 | 任务表显示名称、加密标志、状态、周期、下次时间和上次结果，行内启停和更多菜单，双击查看详情 | 新建和编辑使用独立对话框，默认创建后启动，首次时间默认一小时后，周期按秒至周换算。高级设置含压缩、冲突策略、目录筛选及加密。新密码输入两次，编辑留空沿用。可按份数或天数淘汰 |
+
+`SchedulePage` 自动刷新任务表。保存但未启用为未启动，等待下一计划点为已启动，占用执行权为备份中。上次结果另列成功、失败、已取消或已跳过。立即备份沿用配置和淘汰规则，保持原周期。停止时可完成本次后停止、取消本次并停止或返回。单独取消不修改启动意愿。删除保留已有归档。进度窗口可隐藏，历史按 UUID 显示触发方式、起止时间、结果、路径和错误。
+
+`TrayController` 管理打开主窗口、查看定时任务和退出。关闭窗口隐藏至可用托盘，首次提示，双击恢复。无托盘时正常退出。显式退出或系统结束会话时停止调度并等待清理。可选当前用户登录后隐藏启动，默认关闭。未运行时不补跑。外部进程负责执行时只显示归属，进度和取消限执行进程。除用户级调度锁外，执行和配置修改通过任务 UUID 命名锁互斥，停止只改变后续计划。
 | 实时备份页 | 监视目录选择框、归档目录选择框、文件名前缀、压缩与筛选选项、开启/停止按钮、状态标签 | 状态标签显示“未开启 / 监测中 / 备份中 / 已停止”；开启失败时显示原因并保持未开启 |
 
 主流程交互：
@@ -324,7 +328,7 @@ BM_API void bm_free(void* data);
 | `backup` | `backup-master backup --source <文件或目录> --archive <文件> [--overwrite unique\|replace\|fail] [--compress none\|rle\|huffman\|lz77] [--password-stdin] [--filter <选项>]` | 执行一次备份；默认 `--overwrite unique`、`--compress none` |
 | `restore` | `backup-master restore --archive <文件> --dest <还原位置> [--metadata none\|best-effort\|strict] [--password-stdin]` | 执行一次还原；默认 `--metadata best-effort` |
 | `verify` | `backup-master verify --archive <文件> [--password-stdin]` | 只读验证归档 |
-| `schedule` | `backup-master schedule add\|update\|remove\|list\|run [...]` | 管理定时任务配置；`run` 在前台运行调度器，按 Ctrl+C 停止 |
+| `schedule` | `backup-master schedule add\|update\|start\|stop\|execute\|log\|remove\|list\|run [...]` | 管理定时任务配置；`run` 在前台运行调度器，按 Ctrl+C 停止 |
 | `realtime` | `backup-master realtime run --watch <目录> --archive-dir <目录> [...]` | 在前台开启实时监测，按 Ctrl+C 停止（对应停止实时备份） |
 | `version` / `help` | `backup-master version`、`backup-master help` | 输出版本或用法说明 |
 
@@ -579,7 +583,7 @@ LZ77 在单个分块内进行滑动窗口压缩，窗口不跨分块以便独立
 
 - `BackupScheduler` 启动后从 `ScheduleStore` 加载任务，计算每个启用任务的 `nextRunTime`；已过期的 `nextRunTime` 不补跑，按周期计算下一个晚于当前时间的触发点。
 - 任务到期时先更新下一次执行时间，再将本次配置快照交给单个定时工作线程。前一次定时执行尚未结束时直接记录跳过，不积压任务。停止请求唤醒调度线程。执行备份和淘汰时不持有配置锁。
-- 任务槽被占用时记录“跳过本次”，不排队；任务成功完成后调用 `RetentionManager` 淘汰旧归档；失败、取消或缺少加密会话密码时记录失败且不执行淘汰。
+- 任务槽被占用时记录“跳过本次”，不排队；任务成功完成后调用 `RetentionManager` 淘汰旧归档；失败、取消或缺少定时凭据时记录失败且不执行淘汰。
 
 实时监测：
 
@@ -742,7 +746,7 @@ ctest --preset windows-msvc-release --output-on-failure
 
 ![图 3-6 定时调度与归档淘汰类图](diagrams/export/design-3-6.png)
 
-- `BackupScheduler` 维护 `ScheduleConfig` 列表，通过 `ScheduleStore` 读取和原子保存 `schedules.ini`。会话密码只保存在进程内存中。
+- `BackupScheduler` 维护 `ScheduleConfig` 列表，通过 `ScheduleStore` 读取和原子保存 `schedules.ini`。定时凭据独立保护。
 - 新归档提交成功后，`RetentionManager` 根据任务 ID 和执行记录核实归属，按 `RetentionPolicy` 选择待淘汰的归档，生成 `PruneReport` 并记录结果。
 
 ![图 3-7 实时备份与目录监测类图](diagrams/export/design-3-7.png)
@@ -920,7 +924,7 @@ BKM 将数据 CRC 放在条目头内。普通文件用同一只读句柄先分�
 | `stop()` | 停止分派，唤醒两个线程，等待已交接任务完成并由调度线程回收工作线程、释放调度器锁并退出，再清理会话密码 |
 | `addSchedule(config, expectedRevision)` / `updateSchedule(config, expectedRevision)` / `removeSchedule(id, expectedRevision)` | 以调用方读取的配置版本为条件提交变更。新任务分配 UUID，更新保留原 ID。仅在保存成功后更新内存列表，删除任务时清除会话密码 |
 | `listSchedules()` | 返回配置版本号与任务列表副本（含 `nextRunTime` 与最近执行状态） |
-| `setSessionSecret(id, password)` | 仅在运行调度器的进程内设置或清除任务密码，密码对象支持安全清零 |
+| `setEnabled` / `execute` / `cancel` | 按任务变更启动意愿、执行一次或请求取消。任务执行期间禁止编辑和删除 |
 
 `schedulerLoop()` 按 `calculateNextRun(config, now)` 计算的时间等待。工作线程通过 `triggerTask(config)` 执行任务。`RetentionManager::prune(archiveDir, taskId, policy, protectedArchive)` 只在备份成功后调用，返回记录已删除文件和失败项的 `PruneReport`。触发、配置锁和淘汰规则见 2.5.7。
 
@@ -965,7 +969,7 @@ BKM 将数据 CRC 放在条目头内。普通文件用同一只读句柄先分�
 | 操作 | 行为 |
 | --- | --- |
 | `runBackup(options)` / `runRestore(options)` / `runVerify(options)` | 把选项填充为 C 结构体，创建取消句柄，在工作线程调用对应 `bm_*_execute`，结束后发出 `taskFinished` |
-| `scheduleAdd(config)` / `scheduleList()` / `scheduleRemove(id)` / `scheduleSetSecret(id, password)` | 调用定时任务相关 C 接口，在界面线程同步返回结果（核心库内部已加锁） |
+| `scheduleAdd(config)` / `scheduleList()` / `scheduleRemove(id)` / `scheduleExecute(id)` | 调用定时任务相关 C 接口，在界面线程同步返回结果（核心库内部已加锁） |
 | `realtimeStart(config)` / `realtimeStop(id)` | 在工作线程调用实时备份 C 接口并返回会话标识或错误 |
 | `cancelCurrent()` | 调用 `bm_cancel_request` 请求取消当前任务，不阻塞界面线程 |
 | `onProgress(info)` | 进度回调静态入口，把 `bm_progress` 的副本打包为信号跨线程投递到界面线程 |
@@ -982,7 +986,7 @@ BKM 将数据 CRC 放在条目头内。普通文件用同一只读句柄先分�
 
 1. 手动请求经 `bm_backup_execute` 转换为 `BackupOptions`。定时与实时任务直接传入各自的配置。三个入口均为每次执行绑定独立的进度报告器和取消标志，再调用 `BackupService::backup`。
 2. 服务申请任务槽，取得后校验备份源、目标位置、覆盖策略及处理选项。归档不得位于源目录树内。校验失败时不创建临时文件。
-3. 单文件直接采集，不枚举父目录，不能附加筛选（`BM_ERR_INVALID_ARG`）。允许同目录输出，拒绝同路径及相同文件标识的目标。拒绝选择卷根、链接和重解析点。目录由 `DirectoryScanner` 扫描，`FilterEngine` 按目录内相对路径筛选并补齐依赖，再为路径和硬链接引用加上根名前缀，软链接文本保持原样。定时和实时仍限目录。结果有效后，在目标目录创建临时文件。
+3. 单文件直接采集，不枚举父目录，不能附加筛选（`BM_ERR_INVALID_ARG`）。允许同目录输出，拒绝同路径及相同文件标识的目标。拒绝选择卷根、链接和重解析点。目录由 `DirectoryScanner` 扫描，`FilterEngine` 按目录内相对路径筛选并补齐依赖，再为路径和硬链接引用加上根名前缀，软链接文本保持原样。定时任务保存源类型并在执行时复查，实时仍限目录。结果有效后，在目标目录创建临时文件。
 4. `ArchiveFactory` 创建写入器。服务按顺序调用 `writeEntry`，普通文件按 3.2.3 的两遍读取规则处理。
 5. `finish` 成功关闭临时文件后，`FileSystemAdapter::commitArchive` 在同卷内原子提交，再释放任务槽并返回统计结果。
 
@@ -1012,7 +1016,7 @@ BKM 将数据 CRC 放在条目头内。普通文件用同一只读句柄先分�
 ![图 4-4 设置与执行定时备份顺序图](diagrams/export/design-4-4.png)
 
 1. `BackupScheduler::addSchedule` 校验源目录、归档目标、周期与首次执行时间、处理选项和保留策略。为新任务分配 UUID，`ScheduleStore` 校验版本并原子保存配置，版本冲突时提示刷新重试。
-2. 同一用户仅启动一个调度器。加密任务在调度进程中通过 `bm_schedule_set_secret` 单独设置会话密码，重启后需重新提供。
+2. 主窗口初始化时自动启动调度，CLI 也可独立运行。同一用户只允许一个调度进程。工作线程按任务读取用户凭据。
 3. 调度线程核对配置版本，确认任务仍启用且到期后更新下次触发时间，将配置快照交给空闲工作线程。工作线程检查密码并调用 `BackupService::backup`。工作线程忙或备份槽已占用时记录跳过。
 4. 提交成功后记录归档身份，核对任务配置未变且提交记录保存成功后调用 `RetentionManager::prune`，仅淘汰归属明确的本任务归档。失败、取消、跳过或缺少密码时保留旧归档。结果写入 `ExecutionLog`，工作线程完成处理后清除忙碌标志。
 

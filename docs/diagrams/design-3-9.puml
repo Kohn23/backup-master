@@ -67,7 +67,7 @@ class CoreClient {
  +scheduleAdd(config)
  +scheduleList()
  +scheduleRemove(id)
- +scheduleSetSecret(id, password)
+ +scheduleExecute(id)
  +realtimeStart(config)
  +realtimeStop(id)
  +cancelCurrent()
@@ -86,6 +86,15 @@ MainWindow *-- BackupPage
 MainWindow *-- RestorePage
 MainWindow *-- VerifyPage
 MainWindow *-- SchedulePage
+MainWindow *-- TrayController
+class TrayController {
+ +restore()
+}
+SchedulePage ..> ScheduleEditDialog
+SchedulePage ..> ScheduleHistoryDialog
+SchedulePage ..> ScheduleProgressDialog
+SchedulePage ..> ScheduleDetailDialog
+SchedulePage *-- ScheduleTableModel
 MainWindow *-- RealtimePage
 MainWindow *-- TaskProgressDialog
 BackupPage ..> CoreClient

@@ -115,7 +115,7 @@ Set-Location .\build\v142\windows-msvc-release\Release
 .\backup-master.exe restore --archive 'D:\Archives\data.bkm' --dest 'D:\Restored'
 ```
 
-单文件备份可直接指定文件路径，例如 `.\backup-master.exe backup --source 'D:\Data\notes.txt' --archive 'D:\Archives\notes.bkm'`。还原到 `D:\Restored` 时会生成 `D:\Restored\notes.txt`。仅目录支持筛选、定时和实时备份。
+单文件备份可直接指定文件路径，例如 `.\backup-master.exe backup --source 'D:\Data\notes.txt' --archive 'D:\Archives\notes.bkm'`。还原到 `D:\Restored` 时会生成 `D:\Restored\notes.txt`。定时备份同样支持单文件。仅目录支持筛选和实时备份。
 
 每一步成功后再执行下一步。如需加密，在以上三条命令末尾分别加上 `--password-stdin`，按提示输入同一密码。
 
@@ -127,13 +127,17 @@ Set-Location .\build\v142\windows-msvc-release\Release
 
 # 查看已配置的任务和最近的执行记录
 .\backup-master.exe schedule list
-.\backup-master.exe schedule log
+# 将 UUID 替换为列表中的任务编号
+.\backup-master.exe schedule stop --id UUID
+.\backup-master.exe schedule execute --id UUID
+.\backup-master.exe schedule start --id UUID
+.\backup-master.exe schedule log --id UUID
 
 # 在前台启动调度器，按 Ctrl+C 停止
 .\backup-master.exe schedule run
 ```
 
-保存配置后，调度器运行期间才会按时执行任务。若已在图形界面启动调度，无需再运行 `schedule run`。调度期间可在另一个终端查询列表和日志。
+保存配置后，调度器运行期间才会按时执行任务。图形界面启动时会自动接管定时任务，关闭窗口可驻留托盘。若图形界面正在运行，无需再运行 `schedule run`。调度期间可在另一个终端查询列表和日志。
 
 #### 实时备份
 
