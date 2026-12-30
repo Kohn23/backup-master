@@ -68,7 +68,16 @@
 | TC34 关键 | 跨进程修改 | 两个进程共享同一任务，首进程持有任务锁 | 子进程尝试执行、删除，释放锁后更新并检查旧版本冲突 | 外部任务显示备份中，重复执行返回忙碌，释放后更新生效 |
 | TC35 重要 | 旧配置及命令行 | 旧目录配置及新加密任务 | 读取旧记录，命令行停止新任务并修改周期，保留一份并立即执行两次后再启动 | 旧记录按目录读取，更新保留加密，立即执行不改变启停状态 |
 
-### 2.6 需求与测试入口
+### 2.6 定时任务命名和执行计划
+
+| 编号与级别 | 模块与用例 | 预置条件与输入 | 操作步骤 | 预期结果 |
+|---|---|---|---|---|
+| TC36 关键 | 名称唯一与迁移 | Backup、backup、CON、100 和 101 字符名称 | 校验名称，提交重名配置，读取旧记录并重新保存 | 去除首尾空格，大小写冲突被拒，非法或重复旧名称改用唯一名称，保持原 UUID |
+| TC37 关键 | 归档命名与淘汰 | 同名不同 UUID 的任务、改名任务和带 UUID 的历史归档 | 创建归档并执行保留一份的策略 | 新名称无 UUID，旧格式仍可清理，改名前的归档仍归本任务，其他任务归档不受影响 |
+| TC38 重要 | 日期时间及间隔 | GUI 新建任务，首次时间为三天后 15 时 | 分别设置日期和时间，检查零间隔和溢出，再填 1 天 1 小时 1 分钟，保存后重新打开 | 日期支持下拉，时间独立调整。非法间隔有提示，合法间隔为 90060 秒，回填值正确 |
+| TC39 重要 | 执行预览与操作列 | 同 TC38，另设首次 100 秒、间隔 60 秒 | 检查未来两次执行时间、列表周期和更多按钮，计算当前时刻为 160、161 秒时的下次时间 | 第二次晚 90060 秒，周期省略零值单位，按钮显示“更多”，过期计划均跳至 220 秒 |
+
+### 2.7 需求与测试入口
 
 下表的需求编号均省略 FR- 前缀。测试入口对应 tests 目录中的 GoogleTest 用例，可用 CTest 的 -R 参数按名称筛选。
 
@@ -79,11 +88,11 @@
 | BK-05，CE-01～04 | TC04、05、08、23，FilterAndRelativeExternalLinkUseOriginalTree、ExtendedOptionsAndPassword、FilterSixClassesAndDependencies、TransformMatrixAndTamper |
 | RS-01、06 | TC06～08、18，StructSizesAndPreflight、InterruptedReplacementAndRecovery、CancelAndResidualReport、IndependentV3AndScanCancellation |
 | VF-01、02，API-01 | TC09、10，VerifyApiReportBoundsAndCancellation |
-| UI-01～04 | TC11～14，CliRoundTripAndExitCodes、GuiRoundTripProgressAndCancel |
-| AU-01、02、03 | TC15～17、24、31～35，ScheduleFileCredentialLifecycle、ScheduleRunningCancellationAndStop、SchedulerCrossProcessReload、ScheduleRevisionAndAtomicSave、CliScheduleLifecycle、GuiRoundTripProgressAndCancel、SchedulerBusySecretStop、AutomaticApiLifecycle、RetentionIdentitiesAndCount、WatcherSurvivesStartupThread、RealtimeMergesWaitsAndStops |
+| UI-01～04 | TC11～14、38～39，CliRoundTripAndExitCodes、GuiRoundTripProgressAndCancel |
+| AU-01、02、03 | TC15～17、24、31～39，ScheduleNamesAndLegacyMigration、RetentionNameReuseAndRename、ScheduleFileCredentialLifecycle、ScheduleRunningCancellationAndStop、SchedulerCrossProcessReload、ScheduleRevisionAndAtomicSave、CliScheduleLifecycle、GuiRoundTripProgressAndCancel、SchedulerBusySecretStop、AutomaticApiLifecycle、RetentionIdentitiesAndCount、WatcherSurvivesStartupThread、RealtimeMergesWaitsAndStops |
 | BK-01、CE-03、04、RS-01、VF-02、API-01、UI-01～04 | TC25～30，UnsupportedArchiveVersions、EncryptedDiagnosticsBeforeRestore、CliRoundTripAndExitCodes、GuiRoundTripProgressAndCancel、TransformMatrixAndTamper |
 
-### 2.7 实际输出
+### 2.8 实际输出
 
 下列记录取自同一版本的 Debug、Release 两次执行。每个编号对应上表同号用例，断言同时检查返回值和相关数据。
 
@@ -124,8 +133,14 @@
 | TC33 | 无需打开定时页即生成归档并记录成功，GUI 创建任务后显示已启动，逐项停止、启动均生效 | 通过 |
 | TC34 | 子进程识别外部执行，重复执行返回忙碌，删除失败。解除锁后更新成功，旧版本删除被拒 | 通过 |
 | TC35 | 原配置读为目录，CLI 更新仍为未启动且加密，两次执行均成功，淘汰一份，执行后仍未启动，启动后状态正确 | 通过 |
+| TC36 | 100 字符通过，101 字符和保留名被拒。大小写重名保存失败，旧配置保留 Backup，另两项改为迁移任务-1、迁移任务-2，UUID 保留 | 通过 |
+| TC37 | 新文件使用课程资料和时间戳，同名旧任务的文件保留。当前任务改名前的文件和旧版带 UUID 的归档均按策略淘汰 | 通过 |
+| TC38 | 日期下拉和独立时间框生效，全零及超限均提示，保存值为 90060 秒，编辑时天、小时、分钟均为 1 | 通过 |
+| TC39 | 两次预览相差 90060 秒，列表显示 1 天 1 小时 1 分钟及“更多”，两个边界时刻均算出 220 秒 | 通过 |
 
-使用 Release 便携包命令行程序补充检查。将包含 0 至 255 各字节的 256 字节文件设为定时任务源，创建时不启动，保留上限一份。连续立即执行两次后只剩一份归档，还原文件的 SHA-256 与原件一致，删除任务后归档仍在。
+使用 Release 便携包命令行程序补充检查。带首尾空格的 Course 生成 Course-20261230-150901.bkm。将另一任务改为 course 时提示同名。删除首个任务，复用 Course 名称执行一次，再改名为课程资料并执行。保留上限一份时，目录中留下原任务的归档和新任务的课程资料-20261230-150902.bkm。新归档还原后 SHA-256 与源文件一致。
+
+将包含 0 至 255 各字节的 256 字节文件设为定时任务源，创建时不启动，保留上限一份。连续立即执行两次后只剩一份归档，还原文件的 SHA-256 与原件一致，删除任务后归档仍在。
 
 漏输密码、输入错误密码与密文损坏分别给出对应提示，均未创建还原对象。将含 256000 字节文件的目录用 LZ77 压缩并加密备份，改名归档后验证，在已有无关文件的还原位置创建同名目录符号链接。首次还原拒绝冲突并保留链接。移除链接后按原目录名还原，逐字节比较一致。再次还原被拒，原有文件的标识、修改时间和内容均未改变，未留下临时目录。
 
@@ -161,9 +176,9 @@ gprof 每 10 ms 采样，压缩函数自身占 51.09%，解压函数占 20.65%�
 
 | 测试范围 | 检查内容 | 实际结果 |
 |---|---|---|
-| 功能与集成 | TC01～TC35 的输出及副作用 | 35 项通过 |
-| 全量回归 | VS 2019 v142 的 Debug 和 Release | 各 93 项通过，无跳过 |
-| 独立性 | 关闭独立验证后重新构建 Debug | 91 项通过，还原仍拒绝损坏归档 |
+| 功能与集成 | TC01～TC39 的输出及副作用 | 39 项通过 |
+| 全量回归 | VS 2019 v142 的 Debug 和 Release | 各 95 项通过，无跳过 |
+| 独立性 | 关闭独立验证后重新构建 Debug | 93 项通过，还原仍拒绝损坏归档 |
 | 并发与退出 | 同源界面流程和启动线程退出 | 12 月 27 日各连续通过 5 轮，本次随全量回归复验 |
 | 部署 | 仅保留系统搜索路径，从独立目录启动 GUI 和 CLI | 窗口初始化完成，32 MiB 数据往返一致 |
 
