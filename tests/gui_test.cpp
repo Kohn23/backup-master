@@ -1,5 +1,6 @@
 #include "file_fixture.h"
 #include "gui/main_window.h"
+#include "gui/schedule_edit_dialog.h"
 #include "gui/tray_controller.h"
 #include <QTableView>
 #include <QApplication>
@@ -179,8 +180,31 @@ TEST_F(FileFixture, GuiRoundTripProgressAndCancel) {
     nav->setCurrentRow(2);
     ASSERT_TRUE(wait());
     QTimer::singleShot(0, &window, [&] {
-        field("scheduleName")->setText("自动任务");
         field("scheduleRoot")->setText(base + "/源/data");
+        field("scheduleName")->setText("自动任务");
+        auto date = window.findChild<QDateEdit*>("scheduleDate");
+        auto time = window.findChild<QTimeEdit*>("scheduleTime");
+        EXPECT_TRUE(date->calendarPopup());
+        EXPECT_FALSE(time->calendarPopup());
+        auto future = QDateTime(QDate::currentDate().addDays(3), QTime(15, 0, 0));
+        date->setDate(future.date());
+        time->setTime(future.time());
+        auto spin = [&](int i) { return window.findChild<QSpinBox*>(QString("interval%1").arg(i)); };
+        auto preview = window.findChild<QLabel*>("schedulePreview");
+        EXPECT_EQ(spin(2)->value(), 1);
+        spin(2)->setValue(0);
+        button("scheduleSave")->click();
+        EXPECT_TRUE(preview->text().contains("4294967295"));
+        spin(0)->setValue(7101);
+        spin(1)->setValue(6);
+        button("scheduleSave")->click();
+        EXPECT_TRUE(preview->text().contains("4294967295"));
+        spin(0)->setValue(0);
+        spin(1)->setValue(1);
+        spin(2)->setValue(1);
+        spin(3)->setValue(1);
+        EXPECT_TRUE(preview->text().contains(schedule::stamp(future.toSecsSinceEpoch())));
+        EXPECT_TRUE(preview->text().contains(schedule::stamp(future.addSecs(90060).toSecsSinceEpoch())));
         EXPECT_FALSE(button("scheduleFilter")->isEnabled());
         field("scheduleDir")->setText(base + "/out");
         button("scheduleSave")->click();
@@ -188,6 +212,10 @@ TEST_F(FileFixture, GuiRoundTripProgressAndCancel) {
     button("scheduleAdd")->click();
     auto table = window.findChild<QTableView*>("scheduleTable");
     ASSERT_NE(table, nullptr);
+    EXPECT_EQ(table->model()->index(0, 2).data().toString(), "1 天 1 小时 1 分钟");
+    EXPECT_EQ(table->indexWidget(table->model()->index(0, 5))->findChild<QPushButton*>("scheduleMore")->text(), "更多");
+    EXPECT_EQ(schedule::nextRun(100, 60, 160), 220);
+    EXPECT_EQ(schedule::nextRun(100, 60, 161), 220);
     auto state = [&] { return table->model()->index(0, 1).data().toString(); };
     EXPECT_EQ(state(), "已启动");
     auto toggle = [&] {
@@ -202,6 +230,14 @@ TEST_F(FileFixture, GuiRoundTripProgressAndCancel) {
     ASSERT_EQ(bm_schedule_list(&list, nullptr), BM_OK);
     ASSERT_EQ(list->count, 1u);
     EXPECT_TRUE(list->items[0].single_file);
+    EXPECT_EQ(list->items[0].interval_seconds, 90060u);
+    {
+        ScheduleEditDialog edit(&window, list->items, list->revision);
+        EXPECT_EQ(edit.findChild<QSpinBox*>("interval1")->value(), 1);
+        EXPECT_EQ(edit.findChild<QSpinBox*>("interval2")->value(), 1);
+        EXPECT_EQ(edit.findChild<QSpinBox*>("interval3")->value(), 1);
+        EXPECT_EQ(edit.findChild<QTimeEdit*>("scheduleTime")->time(), QTime(15, 0, 0));
+    }
     EXPECT_TRUE(list->host_running);
     bm_free(list);
     nav->setCurrentRow(3);

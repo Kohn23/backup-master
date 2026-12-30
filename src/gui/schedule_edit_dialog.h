@@ -2,13 +2,37 @@
 
 #include "backup_fields.h"
 #include <array>
+#include <QGridLayout>
 #include <QRegularExpressionValidator>
+
+namespace schedule {
+inline constexpr std::array<uint32_t, 5> scales{604800, 86400, 3600, 60, 1};
+inline constexpr std::array<const char*, 5> units{"周", "天", "小时", "分钟", "秒"};
+
+inline QString stamp(int64_t time) {
+    return time ? QDateTime::fromSecsSinceEpoch(time).toString("yyyy-MM-dd HH:mm:ss") : "—";
+}
+
+inline qint64 nextRun(qint64 first, qint64 interval, qint64 now) {
+    return first > now ? first : now + interval - (now - first) % interval;
+}
+
+inline QString interval(uint32_t seconds) {
+    QStringList parts;
+    for (size_t i = 0; i < scales.size(); ++i) {
+        auto value = seconds / scales[i];
+        if (value) parts << QString::number(value) + " " + QString::fromUtf8(units[i]);
+        seconds %= scales[i];
+    }
+    return parts.join(' ');
+}
+} // namespace schedule
 
 class ScheduleEditDialog final : public QDialog {
 public:
     ScheduleEditDialog(QWidget* parent, const bm_schedule_config* task, uint64_t revision) : QDialog(parent) {
         setWindowTitle(task ? "编辑任务" : "新建定时备份");
-        resize(640, 570);
+        resize(660, 650);
         auto layout = new QVBoxLayout(this);
         auto scroll = new QScrollArea;
         scroll->setWidgetResizable(true);
@@ -20,31 +44,71 @@ public:
 
         auto name = new QLineEdit;
         name->setObjectName("scheduleName");
+        name->setPlaceholderText("用于归档文件名，1～100 个字符，不可重名");
         form->addRow("任务名称", name);
         auto source = pathField(form, "备份源", "选择文件或文件夹", "scheduleRoot", Selection::SOURCE);
         auto directory = pathField(form, "归档目录", "选择归档保存位置", "scheduleDir", Selection::DIRECTORY);
-        auto first = new QDateTimeEdit;
-        first->setCalendarPopup(true);
-        first->setDisplayFormat("yyyy-MM-dd HH:mm:ss");
-        first->setDateTime(task ? QDateTime::fromSecsSinceEpoch(task->first_run) : QDateTime::currentDateTime().addSecs(3600));
+        const auto initial = task ? QDateTime::fromSecsSinceEpoch(task->first_run)
+                                  : QDateTime::currentDateTime().addSecs(3600);
+        auto date = new QDateEdit(initial.date());
+        date->setObjectName("scheduleDate");
+        date->setCalendarPopup(true);
+        date->setDisplayFormat("yyyy-MM-dd");
+        auto time = new QTimeEdit(initial.time());
+        time->setObjectName("scheduleTime");
+        time->setDisplayFormat("HH:mm:ss");
+        auto first = new QHBoxLayout;
+        first->addWidget(date, 3);
+        first->addWidget(time, 2);
         form->addRow("首次执行", first);
-        auto period = new QHBoxLayout;
-        auto value = new QLineEdit;
-        value->setValidator(new QRegularExpressionValidator(QRegularExpression("[1-9][0-9]{0,9}"), value));
-        auto unit = new QComboBox;
-        unit->addItems({"秒", "分钟", "小时", "天", "周"});
-        const std::array<uint32_t, 5> scale{1, 60, 3600, 86400, 604800};
-        auto seconds = task ? task->interval_seconds : 3600u;
-        int index = 4;
-        while (seconds % scale[index]) --index;
-        unit->setCurrentIndex(index);
-        value->setText(QString::number(seconds / scale[index]));
-        period->addWidget(value);
-        period->addWidget(unit);
-        form->addRow("每隔", period);
+
+        auto period = new QGridLayout;
+        std::array<QSpinBox*, 5> fields{};
+        uint32_t seconds = task ? task->interval_seconds : 3600u;
+        for (size_t i = 0; i < fields.size(); ++i) {
+            auto field = new QSpinBox;
+            fields[i] = field;
+            field->setObjectName(QString("interval%1").arg(i));
+            field->setRange(0, int((i ? schedule::scales[i - 1] - 1 : UINT32_MAX) / schedule::scales[i]));
+            field->setSuffix(" " + QString::fromUtf8(schedule::units[i]));
+            field->setValue(int(seconds / schedule::scales[i]));
+            seconds %= schedule::scales[i];
+            period->addWidget(field, int(i / 3), int(i % 3));
+        }
+        form->addRow("执行间隔", period);
+        auto durationSeconds = [fields] {
+            uint64_t seconds = 0;
+            for (size_t i = 0; i < fields.size(); ++i)
+                seconds += uint64_t(fields[i]->value()) * schedule::scales[i];
+            return seconds;
+        };
+        auto startTime = [=] { return QDateTime(date->date(), time->time()); };
+        auto preview = new QLabel;
+        preview->setObjectName("schedulePreview");
+        preview->setWordWrap(true);
         auto enabled = new QCheckBox("创建后启动");
         enabled->setChecked(!task || task->enabled);
         if (!task) form->addRow(enabled);
+        form->addRow("计划预览", preview);
+        auto updatePreview = [=] {
+            auto duration = durationSeconds();
+            auto start = startTime();
+            if (!duration || duration > UINT32_MAX)
+                return preview->setText("间隔须为 1～4294967295 秒。");
+            if (!start.isValid() || start.toSecsSinceEpoch() < 0)
+                return preview->setText("首次执行时间无效。");
+            auto next = schedule::nextRun(start.toSecsSinceEpoch(), qint64(duration), QDateTime::currentSecsSinceEpoch());
+            preview->setText(QString(enabled->isChecked() ? "" : "启动后按以下计划执行\n") +
+                "下次执行    " + schedule::stamp(next) + "\n再次执行    " + schedule::stamp(next + qint64(duration)));
+        };
+        connect(date, &QDateEdit::dateChanged, this, updatePreview);
+        connect(time, &QTimeEdit::timeChanged, this, updatePreview);
+        for (auto field : fields) connect(field, &QSpinBox::valueChanged, this, updatePreview);
+        connect(enabled, &QCheckBox::toggled, this, updatePreview);
+        auto timer = new QTimer(this);
+        connect(timer, &QTimer::timeout, this, updatePreview);
+        timer->start(1000);
+        updatePreview();
 
         auto retention = new QHBoxLayout;
         auto limit = [&](QString text, uint32_t n) {
@@ -67,8 +131,6 @@ public:
         auto advanced = new QWidget;
         auto options = new QFormLayout(advanced);
         form->addRow(advanced);
-        auto prefix = new QLineEdit;
-        options->addRow("文件名前缀", prefix);
         auto compression = new QComboBox;
         compression->addItems({"无压缩", "RLE", "Huffman", "LZ77"});
         auto policy = new QComboBox;
@@ -107,13 +169,11 @@ public:
             QFileInfo info(path);
             select->setEnabled(!info.isFile());
             if (!task && !name->isModified()) name->setText(info.fileName());
-            if (!task && !prefix->isModified()) prefix->setText(info.fileName());
         });
         if (task) {
             source->setText(QString::fromUtf8(task->source_root));
             directory->setText(QString::fromUtf8(task->archive_dir));
             name->setText(QString::fromUtf8(task->name));
-            prefix->setText(QString::fromUtf8(task->prefix));
             compression->setCurrentIndex(task->compression);
             policy->setCurrentIndex(task->overwrite);
             encrypted->setChecked(task->encrypted);
@@ -134,7 +194,9 @@ public:
         connect(buttons->addButton("取消", QDialogButtonBox::RejectRole), &QPushButton::clicked, this, &QDialog::reject);
         layout->addWidget(buttons);
         connect(save, &QPushButton::clicked, this, [=] {
-            auto duration = value->text().toULongLong() * scale[unit->currentIndex()];
+            auto duration = durationSeconds();
+            if (!startTime().isValid() || startTime().toSecsSinceEpoch() < 0)
+                return message->setText("首次执行时间无效。");
             auto valid = [](QLineEdit* field) { return !field->isEnabled() || field->text().toUInt() > 0; };
             if (!duration || duration > UINT32_MAX || !valid(count) || !valid(days))
                 return message->setText("周期秒数和保留上限须介于 1 和 4294967295 之间。");
@@ -149,7 +211,6 @@ public:
             if (task) input.id = task->task_id;
             input.source = source->text().toUtf8();
             input.directory = directory->text().toUtf8();
-            input.prefix = prefix->text().toUtf8();
             input.name = name->text().trimmed().toUtf8();
             input.options.password = password->text().toUtf8();
             if (select->isEnabled()) filters->collect(input.options);
@@ -160,7 +221,7 @@ public:
             c.password = input.options.password.constData();
             c.compression = compression->currentIndex();
             c.overwrite = policy->currentIndex();
-            c.first_run = first->dateTime().toSecsSinceEpoch();
+            c.first_run = startTime().toSecsSinceEpoch();
             c.interval_seconds = uint32_t(duration);
             c.max_count = count->isEnabled() ? count->text().toUInt() : 0;
             c.max_age_days = days->isEnabled() ? days->text().toUInt() : 0;

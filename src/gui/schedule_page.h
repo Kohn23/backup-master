@@ -8,20 +8,6 @@
 #include <QPointer>
 
 namespace schedule {
-inline QString stamp(int64_t time) {
-    return time ? QDateTime::fromSecsSinceEpoch(time).toString("yyyy-MM-dd HH:mm:ss") : "—";
-}
-
-inline QString interval(uint32_t seconds) {
-    const QStringList units{"周", "天", "小时", "分钟", "秒"};
-    int i = 0;
-    for (auto scale : {604800, 86400, 3600, 60, 1}) {
-        if (!(seconds % scale)) return QString::number(seconds / scale) + " " + units[i];
-        ++i;
-    }
-    return {};
-}
-
 inline QString result(int code) {
     switch (code) {
     case -1: return "—";
@@ -47,7 +33,7 @@ public:
         layout->addWidget(text);
         QStringList lines{QString::fromUtf8(task.name) + "    " + state(task), QString::fromUtf8(task.task_id),
             QString(task.single_file ? "文件  " : "目录  ") + QString::fromUtf8(task.source_root),
-            "归档目录  " + QString::fromUtf8(task.archive_dir), "文件名前缀  " + QString::fromUtf8(task.prefix),
+            "归档目录  " + QString::fromUtf8(task.archive_dir),
             "首次执行  " + stamp(task.first_run), "执行周期  " + interval(task.interval_seconds),
             "下次执行  " + stamp(task.next_run),
             QString("保留上限  %1 份 / %2 天（0 表示不限）").arg(task.max_count).arg(task.max_age_days),
@@ -173,10 +159,10 @@ public:
         table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
         table->horizontalHeader()->setMinimumSectionSize(64);
         table->setColumnWidth(1, 76);
-        table->setColumnWidth(2, 80);
+        table->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
         table->setColumnWidth(3, 160);
         table->setColumnWidth(4, 82);
-        table->setColumnWidth(5, 148);
+        table->setColumnWidth(5, 174);
         layout->addWidget(table, 1);
         message = new QLabel;
         message->setTextFormat(Qt::PlainText);
@@ -247,7 +233,7 @@ public:
             row->setContentsMargins(2, 4, 2, 4);
             auto primary = new QPushButton(c.running ? "进度" : c.credential_error ? "补录" : c.enabled ? "停止" : "启动");
             primary->setObjectName("schedulePrimary");
-            auto more = new QPushButton("⋯");
+            auto more = new QPushButton("更多");
             more->setObjectName("scheduleMore");
             row->addWidget(primary);
             row->addWidget(more);
