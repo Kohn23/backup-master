@@ -409,11 +409,13 @@ ARC-01 定义扫描所需的统一条目类型，可在 BASE-01 完成后提前�
 | M9-08 | 05 | 公开错误码和适配层保留明确原因 | 已验证 |
 | M9-09 | 07、08 | GUI 与 CLI 诊断一致，不泄露密码 | 已验证 |
 | M9-10 | 09 | 自动任务、筛选、链接和元数据回归 | 已验证 |
-| M9-11 | 10 | v142 双配置、关闭验证回归与性能对照 | 计划中 |
-| M9-12 | 11 | 打包、哈希比对、测试报告及文档核对 | 计划中 |
+| M9-11 | 10 | v142 双配置、关闭验证回归与性能对照 | 已验证 |
+| M9-12 | 11 | 打包、哈希比对、测试报告及文档核对 | 已验证 |
 
 **M9-01**　确定 212 字节 v3 头、密文散列、密码与认证标签、错误码 13 和单对象约束。build-diagrams.ps1 -All 导出 20 图，补充认证类后重导图 3-1。git diff --check 通过。
 
 **M9-02～08**　格式、读写、单对象预检、还原和公开错误码共享同一契约，合并为可构建提交。cmake --build --preset windows-msvc-debug 与 ctest --preset windows-msvc-debug --output-on-failure 首轮 87/88，原头部测试仍期待接受 v1；改为要求拒绝，补充独立 v3 样本、旧版本拒绝、八组合还原、密文损坏与认证诊断后工作区 91/91 通过。
 
 **M9-09、10**　CLI 和 GUI 均验证漏输及错输密码，不再附加权限提示。Debug 完整回归 91/91，关闭验证 Debug 89/89，定时加密与实时筛选归档还原通过。另用 Python 标准库按已知测试密码独立核对头 CRC、长度、密文散列及两个 HMAC 标签，均一致。
+
+**M9-11、12**　scripts/check.ps1 v142 Debug、Release 各 91/91。cmake --build build/verify-off --config Debug 和 ctest --test-dir build/verify-off -C Debug --output-on-failure 89/89，无跳过。scripts/package.ps1 GUI 启动及 32 MiB SHA-256 往返通过，ZIP 19 项 CRC 通过。便携包另测加密诊断、改名、符号链接冲突与无关文件保护。M8/M9 同机三轮加密对照见 docs/testing.md 第 4 章。TC01～30 与文档相对链接检查通过。未在 v143、全新系统复验，未重新装配 Word/PDF。

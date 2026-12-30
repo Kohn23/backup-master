@@ -2,9 +2,9 @@
 
 ## 1. 引言
 
-本次检查覆盖 BackupMaster 1.0.0 的备份、验证、还原与自动化流程。测试机使用 Windows x64、VS 2019 16.11、Qt 6.5.3。以下每项记录共用程序版本 1.0.0，功能回归时间为 2026 年 12 月 29 日，执行者为 Codex 自动化测试程序。级别中“关键”涉及数据安全，“重要”涉及功能与交互。编号前缀 TC 表示测试用例。
+本次检查覆盖 BackupMaster 1.0.0 的备份、验证、还原与自动化流程。测试机使用 Windows x64、VS 2019 16.11、Qt 6.5.3。以下每项记录共用程序版本 1.0.0，功能回归时间为 2026 年 12 月 30 日，执行者为 Codex 自动化测试程序。级别中“关键”涉及数据安全，“重要”涉及功能与交互。编号前缀 TC 表示测试用例。
 
-每例从独立临时目录开始，预置数据由测试程序生成。以原文件字节、目录项、链接身份、错误码和磁盘副作用判定结果。公开 C 接口、命令行和图形界面按需求检查，内部类测试补充边界和错误分支。旧格式只读兼容，采用独立构造的 v1 样本。
+每例从独立临时目录开始，预置数据由测试程序生成。以原文件字节、目录项、链接身份、错误码和磁盘副作用判定结果。公开 C 接口、命令行和图形界面按需求检查，内部类测试补充边界和错误分支。仅读写 BKM v3，用独立构造的样本检查读取，用版本字段检查旧版拒绝行为。
 
 ## 2. 功能测试
 
@@ -48,9 +48,15 @@
 | TC19 关键 | 单文件保护 | 二进制文件、同一文件的硬链接和被独占的同级文件 | 尝试覆盖原件及硬链接，再备份到同级新路径并还原到已有文件的目录 | 拒绝两次覆盖，正常归档只有一个文件，无关文件身份与内容不变 |
 | TC20 重要 | 空文件及接口兼容 | 零字节文件，旧尺寸还原结果结构 | 先附加筛选，再取消筛选并往返 | 首次参数错误，第二次恢复空文件且不写扩展字段 |
 | TC21 关键 | 空目录与竞争 | 空源目录 | 按名称筛选后改为无条件备份，在还原开始后创建仅大小写不同的同名文件 | 筛选无匹配，正常备份保留空目录，还原冲突保留外部文件 |
-| TC22 关键 | 兼容旧布局 | 独立 v1 文件样本、含两个顶层目录的 v2 包 | 向非空位置分别还原，再将多项包还原到新目录 | 单文件按原名恢复，多项包仅在新目录成功，不添加虚构根目录 |
+| TC22 关键 | 单对象限制 | 独立 v3 单文件样本和含两个顶层文件的 v3 包 | 分别预检、还原并检查目标位置 | 单文件按原名恢复，多对象包拒绝写入 |
 | TC23 重要 | 相对路径与链接 | 子目录内文件、指向源目录外文件的软链接 | 用源内相对路径筛选，到包含链接目标的位置还原 | 保留祖先目录、链接文本和目标内容，排除未选文件 |
 | TC24 重要 | 自动任务 | 定时加密任务和带名称筛选的实时任务 | 拒绝单文件配置，分别触发目录任务并还原产物 | 两类归档均保留源目录，筛选和加密生效 |
+| TC25 关键 | 版本识别 | 版本字段为 1、2、99 的 128 字节样本 | 依次尝试还原 | 提示仅支持 v3，不创建目标 |
+| TC26 重要 | 密码提示 | 有效加密归档 | 在两个入口分别漏输和错输密码 | 提示输入密码或密码错误，不提示访问权限 |
+| TC27 关键 | 密文损坏 | 含中文与特殊字符密码的加密归档 | 修改密文首字节，分别使用正确和错误密码验证与还原 | 优先报告密文损坏，无还原输出 |
+| TC28 关键 | 头部校验与认证 | 与 TC27 相同的完整归档 | 修改认证标签，先保留原 CRC，再更新 CRC，分别验证与还原 | 先提示头损坏，再提示认证失败，均拒绝还原 |
+| TC29 关键 | 长度异常 | 完整加密归档 | 分别删去末字节和追加一个字节 | 区分截断和尾随数据，均不写盘 |
+| TC30 重要 | 算法组合 | 二进制负载及中文文件名 | 四种压缩选项分别开启和关闭加密，逐一解码、还原 | 八组数据均与原件一致 |
 
 ### 2.5 需求与测试入口
 
@@ -58,13 +64,14 @@
 
 | 需求 | 测试编号与补充检查 |
 |---|---|
-| BK-01、02、06、07，RS-02、03 | TC01～03、19～22，Workflow.RoundTripAndBusy、SingleFileAndSourceProtection、EmptyFileAndOldRestoreResult、EmptySubjectAndConcurrentConflict、RestoreIndependentV1IntoOccupiedLocation、LegacyMultipleRootsRequireEmptyLocation |
+| BK-01、02、06、07，RS-02、03 | TC01～03、19～22，Workflow.RoundTripAndBusy、SingleFileAndSourceProtection、EmptyFileAndOldRestoreResult、EmptySubjectAndConcurrentConflict、RestoreIndependentV3IntoOccupiedLocation、RejectMultipleObjectsOnRead |
 | BK-03、04，RS-04、05 | HardAndSymbolicLinksPreserveIdentityAndTarget、MetadataRoundTrip、MetadataModesAndRollback |
 | BK-05，CE-01～04 | TC04、05、08、23，FilterAndRelativeExternalLinkUseOriginalTree、ExtendedOptionsAndPassword、FilterSixClassesAndDependencies、TransformMatrixAndTamper |
-| RS-01、06 | TC06～08、18，StructSizesAndPreflight、InterruptedReplacementAndRecovery、CancelAndResidualReport、IndependentV1AndScanCancellation |
+| RS-01、06 | TC06～08、18，StructSizesAndPreflight、InterruptedReplacementAndRecovery、CancelAndResidualReport、IndependentV3AndScanCancellation |
 | VF-01、02，API-01 | TC09、10，VerifyApiReportBoundsAndCancellation |
 | UI-01～04 | TC11～14，CliRoundTripAndExitCodes、GuiRoundTripProgressAndCancel |
 | AU-01、02、03 | TC15～17、24，SchedulerBusySecretStop、AutomaticApiLifecycle、RetentionIdentitiesAndCount、WatcherSurvivesStartupThread、RealtimeMergesWaitsAndStops |
+| BK-01、CE-03、04、RS-01、VF-02、API-01、UI-01～04 | TC25～30，UnsupportedArchiveVersions、EncryptedDiagnosticsBeforeRestore、CliRoundTripAndExitCodes、GuiRoundTripProgressAndCancel、TransformMatrixAndTamper |
 
 ### 2.6 实际输出
 
@@ -93,15 +100,21 @@
 | TC19 | 两次覆盖均被拒绝，原文件及硬链接字节一致，同级备份和非空位置还原成功 | 通过 |
 | TC20 | 返回 BM_ERR_INVALID_ARG 后重新备份成功，还原 1 个空文件，扩展指针仍为空 | 通过 |
 | TC21 | 筛选返回 BM_ERR_FILTER_EMPTY，空目录单独归档，冲突文件内容保持 keep，移除冲突后还原成功 | 通过 |
-| TC22 | v1 恢复 x，内容为 abc。多项包拒绝非空位置，新目录仅含 a 和 b | 通过 |
+| TC22 | v3 恢复 x，内容为 abc。多对象包被拒绝，目标未创建 | 通过 |
 | TC23 | sub/payload 内容为 abc，链接仍指向上级的 peer，未选文件不存在 | 通过 |
 | TC24 | 单文件配置被拒，分别恢复 src/a 和 src/test.txt，实时归档排除未匹配项 | 通过 |
+| TC25 | 三个版本均返回 BM_ERR_UNSUPPORTED，目标不存在 | 通过 |
+| TC26 | 缺密码返回 13，错密码返回 5，GUI 和 CLI 提示与原因相符 | 通过 |
+| TC27 | 两种密码下均报告密文校验失败，返回 6，目标不存在 | 通过 |
+| TC28 | 先报告归档头损坏，再报告认证失败，目标不存在 | 通过 |
+| TC29 | 分别提示文件不完整和尾随数据，返回 4 | 通过 |
+| TC30 | 八组均解码及还原成功，逐字节一致 | 通过 |
 
-使用 Debug 命令行程序补充检查。将含 256000 字节文件的目录用 LZ77 备份，改名归档后验证，在已有无关文件的还原位置创建同名目录符号链接。首次还原拒绝冲突并保留链接。移除链接后按原目录名还原，逐字节比较一致。再次还原被拒，原有文件的标识、修改时间和内容均未改变，未留下临时目录。
+使用 Release 便携包命令行程序补充检查。漏输密码、输入错误密码与密文损坏分别给出对应提示，均未创建还原对象。将含 256000 字节文件的目录用 LZ77 压缩并加密备份，改名归档后验证，在已有无关文件的还原位置创建同名目录符号链接。首次还原拒绝冲突并保留链接。移除链接后按原目录名还原，逐字节比较一致。再次还原被拒，原有文件的标识、修改时间和内容均未改变，未留下临时目录。
 
 ## 3. 代码测试
 
-使用 GoogleTest 对 RLE 分段边界、二进制往返和非法控制字进行白盒检查。RleCodec 的两个用例在两种配置下均通过。ArchiveIO 的独立 v1 样本解析为条目 x，读出 3 字节 abc 并通过末尾校验。该样本验证旧格式读取，覆盖范围限于构造的样本。
+使用 GoogleTest 对 RLE 分段边界、二进制往返和非法控制字进行白盒检查。RleCodec 的两个用例在两种配置下均通过。ArchiveIO 的独立 v3 样本解析为条目 x，读出 3 字节 abc 并通过末尾校验。另用 Python 标准库对已知测试密码生成的归档独立计算长度、头部 CRC、密文 SHA-256、密码和认证标签，结果均与 Debug 程序一致。
 
 ## 4. 性能测试
 
@@ -109,7 +122,17 @@
 
 gprof 每 10 ms 采样，压缩函数自身占 51.09%，解压函数占 20.65%，各调用 512 次。BFD 提示 DWARF 缩写解析异常，只采用可识别的函数级统计。插桩有开销，且数据重复度高，结果不能外推到 MSVC 成品的任意输入。
 
-在 Windows x64 内核版本 10.0.26300 上，使用 scripts/package.ps1 对 Release 程序处理 32 MiB 全零文件的三个独立进程每隔约 5 ms 读取一次峰值工作集。备份、验证、还原分别观测到 12357632、11145216、12042240 字节。还原前后 SHA-256 一致。采样可能遗漏退出前的峰值，工作集包含运行库，不能证明没有内存泄漏。
+在 Windows x64 内核版本 10.0.26300 上，使用 scripts/package.ps1 对 Release 程序处理 32 MiB 全零文件的三个独立进程每隔约 5 ms 读取一次峰值工作集。备份、验证、还原分别观测到 11743232、11141120、12484608 字节。还原前后 SHA-256 一致。采样可能遗漏退出前的峰值，工作集包含运行库，不能证明没有内存泄漏。
+
+另取同机 M8 和 M9 的 Release 命令行程序，对含一个 32 MiB 文件的目录启用加密、关闭压缩。文件内容由 0～255 字节循环组成。交替运行三轮，每步单独启动进程，统计含启动在内的耗时中位数及三轮最大峰值工作集。六次还原均逐字节一致，当前程序验证 M8 生成的归档时均明确拒绝旧版本。
+
+| 操作 | M8 耗时（ms） | M9 耗时（ms） | M8 峰值（字节） | M9 峰值（字节） |
+|---|---|---|---|---|
+| 备份 | 276.6 | 596.3 | 9687040 | 9723904 |
+| 验证 | 136.7 | 490.6 | 8859648 | 8871936 |
+| 还原 | 288.5 | 698.1 | 9883648 | 9932800 |
+
+本次加密流程耗时上升，峰值工作集差异小于 50 KiB。v3 额外派生认证密钥。每次打开加密读取器都要先扫描密文，还原预检和写入阶段分别执行。三轮样本不足以分离各环节开销，结果不能外推到其他机器或文件规模。
 
 ## 5. 健壮性测试
 
@@ -121,9 +144,9 @@ gprof 每 10 ms 采样，压缩函数自身占 51.09%，解压函数占 20.65%�
 
 | 测试范围 | 检查内容 | 实际结果 |
 |---|---|---|
-| 功能与集成 | TC01～TC24 的输出及副作用 | 24 项通过 |
-| 全量回归 | VS 2019 v142 的 Debug 和 Release | 各 88 项通过，无跳过 |
-| 独立性 | 关闭独立验证后重新构建 Debug | 86 项通过，还原仍拒绝损坏归档 |
+| 功能与集成 | TC01～TC30 的输出及副作用 | 30 项通过 |
+| 全量回归 | VS 2019 v142 的 Debug 和 Release | 各 91 项通过，无跳过 |
+| 独立性 | 关闭独立验证后重新构建 Debug | 89 项通过，还原仍拒绝损坏归档 |
 | 并发与退出 | 同源界面流程和启动线程退出 | 12 月 27 日各连续通过 5 轮，本次随全量回归复验 |
 | 部署 | 仅保留系统搜索路径，从独立目录启动 GUI 和 CLI | 窗口初始化完成，32 MiB 数据往返一致 |
 

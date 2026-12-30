@@ -377,12 +377,12 @@ BM_API void bm_free(void* data);
 | 9 | 1 | `uint8` | `cipherAlgo` | 0 为未加密，1 为 AES-256-CBC |
 | 10 | 2 | `uint16` | `reserved1` | 必须为 0 |
 | 12 | 4 | `uint32` | `chunkSize` | 压缩分块逻辑上限，默认 1 MiB；未压缩时为 0 |
-| 16 | 8 | `uint64` | `entryCount` | 条目总数 |
+| 16 | 8 | `uint64` | `entryCount` | 条目总数，至少为 1 |
 | 24 | 8 | `uint64` | `plaintextSize` | 逻辑条目负载总字节数（未压缩明文） |
 | 32 | 8 | `uint64` | `storedSize` | 存储负载字节数（加密时为密文长度） |
 | 40 | 16 | `uint8[16]` | `iv` | AES-CBC 初始向量；未加密时全 0 |
 | 56 | 16 | `uint8[16]` | `salt` | PBKDF2 随机盐值；未加密时全 0 |
-| 72 | 4 | `uint32` | `kdfIterations` | PBKDF2 迭代次数（默认 200000）；未加密时为 0 |
+| 72 | 4 | `uint32` | `kdfIterations` | PBKDF2 迭代次数（固定 200000）；未加密时为 0 |
 | 76 | 4 | `uint32` | `reserved2` | 必须为 0 |
 | 80 | 32 | `uint8[32]` | `payloadHash` | 逻辑条目负载（未压缩、未加密明文）的 SHA-256 |
 | 112 | 32 | `uint8[32]` | `cipherHash` | 密文 SHA-256 |
@@ -398,7 +398,7 @@ BM_API void bm_free(void* data);
 - 读取时校验字段范围、头部 CRC 和文件长度，使用防溢出的长度运算。归档头校验失败返回 `BM_ERR_FORMAT`。
 - 加密参数：密钥由用户密码经 PBKDF2-HMAC-SHA-256（迭代 `kdfIterations` 次、`salt` 16 字节、输出 32 字节）派生；`iv` 由 `RAND_bytes` 随机生成且每次加密不同；归档不保存密码与密钥。
 - `ArchiveAuth` 的认证密钥使用 OpenSSL PBKDF2-HMAC-SHA-256 单独派生，盐为 ASCII 串 `BKM3-auth` 后接原始盐，输出 32 字节。密码标签为该密钥对 ASCII 串 `BKM3-password` 的 HMAC-SHA-256。认证标签使用同一认证密钥对头部偏移 0～175 做 HMAC-SHA-256，覆盖密文散列。标签按恒定时间比较。
-- 加密包按头部 CRC、长度、密文散列、密码标签、认证标签的顺序检查，然后解密。散列仅用于发现意外损坏，认证标签用于核实来源与内容。密码标签不符时提示密码错误，主动改写校验字段时无法保证归因。认证失败拒绝处理。每次打开加密读取器先分块扫描密文，支持取消。
+- 加密包按头部 CRC、长度、密文散列、密码标签、认证标签的顺序检查，然后解密。散列仅用于发现意外损坏，认证标签用于核实持有对应密钥的一方生成的头部及密文散列。密码标签不符时提示密码错误，主动改写校验字段时无法保证归因。认证失败拒绝处理。每次打开加密读取器先分块扫描密文，支持取消。
 
 #### 2.4.3 条目记录
 
@@ -527,7 +527,7 @@ LZ77 在单个分块内进行滑动窗口压缩，窗口不跨分块以便独立
 
 #### 2.5.4 AES-CBC 加密与散列校验算法
 
-- 密钥派生：使用 OpenSSL `EVP_KDF` 的 PBKDF2 实现（`PBKDF2-HMAC-SHA-256`），输入用户密码（UTF-8 字节）、归档头中的 16 字节随机盐值，迭代 `kdfIterations` 次（默认 200000），输出 32 字节 AES-256 密钥。盐值由 `RAND_bytes` 生成，每次加密随机。
+- 密钥派生：使用 OpenSSL `EVP_KDF` 的 PBKDF2 实现（`PBKDF2-HMAC-SHA-256`），输入用户密码（UTF-8 字节）、归档头中的 16 字节随机盐值，迭代 `kdfIterations` 次（固定 200000），输出 32 字节 AES-256 密钥。盐值由 `RAND_bytes` 生成，每次加密随机。
 - 加密：使用 EVP 高层接口初始化 `EVP_aes_256_cbc()`，采用默认 PKCS#7 填充；初始向量由 `RAND_bytes` 生成 16 字节随机值并写入归档头。`EVP_EncryptUpdate` 流式处理数据，`EVP_EncryptFinal_ex` 输出 PKCS#7 填充后的尾块：明文长度不是 16 的倍数时补足到块边界，每个填充字节等于填充字节数；长度恰为 16 的倍数时额外输出完整一块 16 字节的 `0x10`。
 - 解密：`EVP_DecryptUpdate` 流式解出明文，`EVP_DecryptFinal_ex` 校验并去除填充；填充校验失败映射为 `BM_ERR_INTEGRITY`。
 - 散列与校验：读取时边解密、解压边对逻辑条目流计算 SHA-256 和条目 CRC-32。解密尾块处理、分块边界检查及全部校验通过后才报告成功。CRC-32 使用反射多项式 `0xEDB88320`，初值 `0xFFFFFFFF`，结果按位取反。
