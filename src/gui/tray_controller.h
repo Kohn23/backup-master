@@ -27,8 +27,11 @@ public:
         });
         tray->show();
     }
+    bool available() const {
+        return tray && tray->isVisible() && QSystemTrayIcon::isSystemTrayAvailable();
+    }
     bool hideWindow(bool notify) {
-        if (!tray || !tray->isVisible() || !QSystemTrayIcon::isSystemTrayAvailable()) return false;
+        if (!available()) return false;
         owner->hide();
         if (notify && !notified) {
             notified = true;

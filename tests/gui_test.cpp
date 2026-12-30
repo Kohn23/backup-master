@@ -1,5 +1,6 @@
 #include "file_fixture.h"
 #include "gui/main_window.h"
+#include "gui/close_dialog.h"
 #include "gui/schedule_edit_dialog.h"
 #include "gui/tray_controller.h"
 #include <QTableView>
@@ -41,6 +42,49 @@ TEST_F(FileFixture, GuiRoundTripProgressAndCancel) {
     ASSERT_TRUE(login.setEnabled(true));
     ASSERT_TRUE(login.enabled());
     ASSERT_TRUE(login.setEnabled(false));
+    app.setQuitOnLastWindowClosed(false);
+    auto waitClosed = [&](MainWindow& target) {
+        QElapsedTimer deadline;
+        deadline.start();
+        while (target.isVisible() && deadline.elapsed() < 8000) {
+            app.processEvents();
+            Sleep(1);
+        }
+        return !target.isVisible();
+    };
+    auto clickChoice = [](QMessageBox& dialog, const QString& text) {
+        for (auto choice : dialog.buttons()) {
+            if (choice->text() == text) {
+                choice->click();
+                return;
+            }
+        }
+        dialog.reject();
+        FAIL() << text.toStdString();
+    };
+    {
+        CloseState state;
+        state.enabledTasks = 2;
+        CloseDialog dialog(nullptr, state, true);
+        EXPECT_TRUE(dialog.informativeText().contains("2 个"));
+        QTimer::singleShot(0, &dialog, [&] { clickChoice(dialog, "后台运行"); });
+        EXPECT_EQ(dialog.choose(), CloseChoice::BACKGROUND);
+    }
+    auto idleExit = [&](bool fromTray) {
+        MainWindow idle(false);
+        idle.setAttribute(Qt::WA_DontShowOnScreen);
+        idle.show();
+        QTimer::singleShot(0, &idle, [&] {
+            if (auto box = idle.findChild<QMessageBox*>()) {
+                box->reject();
+                ADD_FAILURE() << "unexpected close prompt";
+            }
+        });
+        if (fromTray) idle.requestExit();
+        else idle.close();
+        EXPECT_TRUE(waitClosed(idle));
+    };
+    idleExit(false);
     MainWindow window(false);
     // 不进入定时页面，验证另一进程创建的任务仍能被主窗口自动接管。
     auto cli = QCoreApplication::applicationDirPath() + "/backup-master.exe";
@@ -264,15 +308,21 @@ TEST_F(FileFixture, GuiRoundTripProgressAndCancel) {
     nav->setCurrentRow(2);
     EXPECT_EQ(button("schedulerToggle"), nullptr);
     EXPECT_EQ(state(), "已启动");
-    auto answer = [&](QMessageBox::StandardButton choice) {
-        QTimer::singleShot(0, &window, [&, choice] {
-            auto box = window.findChild<QMessageBox*>();
-            ASSERT_NE(box, nullptr);
-            box->button(choice)->click();
+    auto answer = [&](MainWindow& target, QString choice, bool tray = false) {
+        bool shown = false;
+        QObject context;
+        QTimer::singleShot(0, &context, [&, choice] {
+            auto box = target.findChild<QMessageBox*>();
+            if (!box) return;
+            shown = true;
+            for (auto option : box->buttons()) EXPECT_NE(option->text(), "后台运行");
+            clickChoice(*box, choice);
         });
-        window.close();
+        if (tray) target.requestExit();
+        else target.close();
+        EXPECT_TRUE(shown);
     };
-    answer(QMessageBox::No);
+    answer(window, "取消");
     ASSERT_TRUE(window.isVisible());
     nav->setCurrentRow(0);
     field("output")->setText(base + "/on-close.bkm");
@@ -280,7 +330,8 @@ TEST_F(FileFixture, GuiRoundTripProgressAndCancel) {
     field("confirm")->setText("测试口令");
     button("backup")->click();
     EXPECT_FALSE(nav->isEnabled());
-    answer(QMessageBox::Yes);
+    answer(window, "取消当前任务并退出");
+    window.close();
     timer.restart();
     while (window.isVisible() && timer.elapsed() < 8000) {
         app.processEvents();
@@ -291,6 +342,109 @@ TEST_F(FileFixture, GuiRoundTripProgressAndCancel) {
     put(src + "/later", "after close");
     Sleep(650);
     EXPECT_EQ(fs.enumerate(root + "/out").size(), 1u);
+    {
+        MainWindow finish(false);
+        finish.setAttribute(Qt::WA_DontShowOnScreen);
+        finish.show();
+        auto path = base + "/finished.bkm";
+        finish.findChild<QLineEdit*>("source")->setText(base + "/源/data");
+        finish.findChild<QLineEdit*>("output")->setText(path);
+        finish.findChild<QPushButton*>("backup")->click();
+        answer(finish, "完成本次任务后退出", true);
+        ASSERT_TRUE(waitClosed(finish));
+        EXPECT_TRUE(fs.exists(path.toStdString()));
+    }
+    {
+        MainWindow scheduled(false);
+        scheduled.setAttribute(Qt::WA_DontShowOnScreen);
+        scheduled.show();
+        answer(scheduled, "退出程序");
+        ASSERT_TRUE(waitClosed(scheduled));
+    }
+    idleExit(true);
+    bm_schedule_list_result* saved{};
+    ASSERT_EQ(bm_schedule_list(&saved, nullptr), BM_OK);
+    ASSERT_EQ(saved->count, 1u);
+    EXPECT_TRUE(saved->items->enabled);
+    EXPECT_FALSE(saved->host_running);
+    ASSERT_EQ(bm_schedule_set_enabled(saved->items->task_id, 0, saved->revision, nullptr), BM_OK);
+    auto taskId = QByteArray(saved->items->task_id);
+    bm_free(saved);
+    idleExit(false);
+
+    // 定时触发和立即执行分别持有不同的工作线程，均需等待取消清理。
+    // Release 下小文件可能在对话框显示前已提交。分块写入，保证取样期间仍在压缩。
+    {
+        std::ofstream payload(std::filesystem::u8path(src + "/data"), std::ios::binary);
+        std::string block(1024 * 1024, 'x');
+        for (int i = 0; i < 128; ++i) payload.write(block.data(), block.size());
+        payload.close();
+        ASSERT_TRUE(payload);
+    }
+    ASSERT_EQ(bm_schedule_list(&saved, nullptr), BM_OK);
+    auto task = saved->items[0];
+    task.compression = BM_HUFFMAN;
+    uint64_t rev{};
+    ASSERT_EQ(bm_schedule_update(&task, saved->revision, &rev, nullptr), BM_OK);
+    bm_free(saved);
+    auto waitRunning = [&] {
+        for (int i = 0; i < 500; ++i) {
+            bm_schedule_list_result* snapshot{};
+            if (bm_schedule_list(&snapshot, nullptr)) return false;
+            bool active = snapshot->count && snapshot->items[0].local;
+            bm_free(snapshot);
+            if (active) return true;
+            app.processEvents();
+            Sleep(10);
+        }
+        return false;
+    };
+    {
+        CoreClient immediate;
+        int immediateCode = -1;
+        immediate.scheduleExecute(taskId, [&](int code, QString) { immediateCode = code; });
+        EXPECT_TRUE(immediate.closeState().executing);
+        ASSERT_TRUE(waitRunning());
+        immediate.cancelScheduled();
+        for (int i = 0; i < 500 && immediate.draining(); ++i) {
+            app.processEvents();
+            Sleep(10);
+        }
+        EXPECT_EQ(immediateCode, BM_ERR_CANCELLED);
+        EXPECT_FALSE(immediate.draining());
+        EXPECT_EQ(fs.enumerate(root + "/out").size(), 1u);
+    }
+    {
+        MainWindow active(false);
+        active.setAttribute(Qt::WA_DontShowOnScreen);
+        active.show();
+        ASSERT_EQ(bm_schedule_list(&saved, nullptr), BM_OK);
+        task = saved->items[0];
+        task.enabled = 1;
+        task.first_run = QDateTime::currentSecsSinceEpoch() + 2;
+        ASSERT_EQ(bm_schedule_update(&task, saved->revision, &rev, nullptr), BM_OK);
+        bm_free(saved);
+        ASSERT_TRUE(waitRunning());
+        QTimer::singleShot(0, &active, [] {
+            bm_schedule_list_result* snapshot{};
+            ASSERT_EQ(bm_schedule_list(&snapshot, nullptr), BM_OK);
+            EXPECT_TRUE(snapshot->count && snapshot->items[0].local && snapshot->items[0].running);
+            bm_free(snapshot);
+        });
+        answer(active, "取消当前任务并退出");
+        ASSERT_TRUE(waitClosed(active));
+        bm_execution_list* logs{};
+        ASSERT_EQ(bm_schedule_history(taskId.constData(), 1, &logs, nullptr), BM_OK);
+        ASSERT_EQ(logs->count, 1u);
+        EXPECT_FALSE(logs->items[0].immediate);
+        EXPECT_EQ(logs->items[0].code, BM_ERR_CANCELLED);
+        bm_free(logs);
+        EXPECT_EQ(fs.enumerate(root + "/out").size(), 1u);
+        ASSERT_EQ(bm_schedule_list(&saved, nullptr), BM_OK);
+        EXPECT_TRUE(saved->items->enabled);
+        EXPECT_FALSE(saved->host_running);
+        bm_free(saved);
+    }
 }
 
 } // namespace bm::test

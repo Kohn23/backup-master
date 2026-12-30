@@ -1,4 +1,5 @@
 #include "main_window.h"
+#include "close_dialog.h"
 #include "backup_fields.h"
 #include "schedule_page.h"
 #include "tray_controller.h"
@@ -379,6 +380,9 @@ private:
 } // namespace
 
 MainWindow::MainWindow(bool desktop) {
+    cancelTimer = new QTimer(this);
+    cancelTimer->setInterval(100);
+    connect(cancelTimer, &QTimer::timeout, &client, &CoreClient::cancelScheduled);
     setWindowTitle("BackupMaster 数据备份与还原");
     resize(1040, 720);
     setMinimumSize(760, 640);
@@ -440,8 +444,12 @@ MainWindow::MainWindow(bool desktop) {
         if (exiting) close();
     });
     connect(&client, &CoreClient::shutdownFailed, this, [this](QString reason) {
+        if (endingSession) return;
+        cancelTimer->stop();
         exiting = false;
         setEnabled(true);
+        setWindowTitle("BackupMaster 数据备份与还原");
+        if (!isVisible() && tray) tray->restore();
         QMessageBox::warning(this, "后台任务停止失败", reason);
     });
     connect(nav, &QListWidget::currentRowChanged, this, [=](int index) {
@@ -486,34 +494,61 @@ bool MainWindow::background() {
 }
 
 void MainWindow::endSession() {
-    exiting = true;
+    endingSession = true;
+    if (prompt) prompt->reject();
     close();
 }
 
 void MainWindow::requestExit() {
+    if (prompt || exiting) return;
     explicitExit = true;
     close();
     explicitExit = false;
 }
 
-void MainWindow::closeEvent(QCloseEvent* event) {
-    if (!explicitExit && !exiting && tray && tray->hideWindow(true)) {
-        event->ignore();
-        return;
-    }
-    if (!exiting && QMessageBox::question(this, "退出 BackupMaster",
-            client.busy() ? "取消当前任务并在清理完成后退出？" : "确认退出？本进程将停止自动备份，正在执行的定时备份完成后退出。",
-            QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) {
-        event->ignore();
-        return;
+bool MainWindow::confirmExit() {
+    CloseChoice choice = endingSession ? CloseChoice::CANCEL : CloseChoice::FINISH;
+    if (!endingSession) {
+        const auto state = client.closeState();
+        if (state.executing || (!explicitExit && state.automatic())) {
+            if (explicitExit && !isVisible() && tray) tray->restore();
+            CloseDialog dialog(this, state, !explicitExit && tray && tray->available());
+            prompt = &dialog;
+            choice = dialog.choose();
+            prompt = nullptr;
+            if (endingSession) choice = CloseChoice::CANCEL;
+            if (choice == CloseChoice::RETURN) return false;
+            if (choice == CloseChoice::BACKGROUND) {
+                if (!tray || !tray->hideWindow(true))
+                    QMessageBox::warning(this, "无法后台运行", "系统托盘不可用，请保留窗口或选择退出。");
+                return false;
+            }
+        }
     }
     exiting = true;
     setEnabled(false);
-    client.cancelCurrent();
-    if (!client.managing() && (client.realtimeId || client.schedulerRunning)) client.shutdown();
-    if (client.busy() || client.draining()) event->ignore();
-    else {
-        event->accept();
-        if (tray) QCoreApplication::quit();
+    setWindowTitle(choice == CloseChoice::CANCEL ? "正在取消并清理… — BackupMaster" :
+                                                   "正在等待任务结束… — BackupMaster");
+    if (choice == CloseChoice::CANCEL) {
+        client.cancelCurrent();
+        client.cancelScheduled();
+        // 立即备份的线程可能刚启动，尚未向核心登记取消标志。
+        cancelTimer->start();
     }
+    return true;
+}
+
+void MainWindow::closeEvent(QCloseEvent* event) {
+    if (prompt || (!exiting && !confirmExit())) {
+        event->ignore();
+        return;
+    }
+    client.shutdown();
+    if (client.busy() || client.draining()) {
+        event->ignore();
+        return;
+    }
+    cancelTimer->stop();
+    event->accept();
+    if (tray) QCoreApplication::quit();
 }

@@ -15,6 +15,14 @@ struct TaskOptions {
 };
 using OptionsPtr = std::shared_ptr<TaskOptions>;
 
+struct CloseState {
+    int enabledTasks{};
+    bool realtime{}, managing{}, executing{};
+    QString error;
+
+    bool automatic() const { return enabledTasks || realtime || managing || !error.isEmpty(); }
+};
+
 class CoreClient final : public QObject {
     Q_OBJECT
 public:
@@ -27,9 +35,11 @@ public:
     void cancelCurrent();
     void runManagement(std::function<int(bm_error&)> work, std::function<void(int, QString)> done);
     void scheduleExecute(QByteArray id, std::function<void(int, QString)> done);
+    CloseState closeState() const;
+    void cancelScheduled();
     void shutdown();
     void readHistory(std::function<void(QString)> done);
-    bool draining() const { return historyWorker || stopWorker || scheduleWorker; }
+    bool draining() const { return historyWorker || stopWorker || monitorStopWorker || scheduleWorker; }
     bool managing() const { return worker && !token; }
     static void onRealtimeProgress(const bm_progress* info, void* context);
     uint64_t realtimeId{};
@@ -53,4 +63,6 @@ private:
     QThread* historyWorker{};
     QThread* scheduleWorker{};
     QThread* stopWorker{};
+    QThread* monitorStopWorker{};
+    QByteArray immediateId;
 };

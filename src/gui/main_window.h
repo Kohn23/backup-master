@@ -4,6 +4,8 @@
 #include <QMainWindow>
 
 class TrayController;
+class CloseDialog;
+class QTimer;
 
 class MainWindow final : public QMainWindow {
 public:
@@ -16,5 +18,8 @@ protected:
 private:
     CoreClient client;
     TrayController* tray{};
-    bool exiting{}, explicitExit{};
+    bool confirmExit();
+    CloseDialog* prompt{};
+    QTimer* cancelTimer{};
+    bool exiting{}, explicitExit{}, endingSession{};
 };
