@@ -75,7 +75,8 @@ public:
                       << "  [--disabled] [--encrypted] [--revision 版本] 支持备份的筛选、覆盖和压缩选项\n"
                       << "schedule update 可用 --unencrypted 关闭加密，省略时保留加密状态。\n"
                       << "schedule list | log [--id UUID] | start|stop|execute|remove --id UUID | run\n"
-                      << "更新时提供 --id UUID 和完整任务参数。实时监测使用 realtime run --watch 目录 --archive-dir 目录 [--prefix 前缀]\n"
+                      << "更新时提供 --id UUID 和完整任务参数。实时任务使用 realtime add --task-name 名称 --source 文件或目录 --archive-dir 目录 [--interval 最小秒数] [--max-count 份数]\n"
+                      << "realtime list|start|stop|update|execute|log|remove 与 schedule 参数相同，realtime run 承载所有自动任务。临时监测使用 realtime run --watch 目录 --archive-dir 目录 [--prefix 前缀]\n"
                       << "默认生成唯一文件名，按 Ctrl+C 取消。\n";
             return 0;
         }

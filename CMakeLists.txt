@@ -125,4 +125,4 @@ set_tests_properties(cli_help PROPERTIES PASS_REGULAR_EXPRESSION "backup-master"
 add_test(NAME cli_missing_args COMMAND backup_master backup)
 set_tests_properties(cli_missing_args PROPERTIES WILL_FAIL TRUE)
 add_test(NAME gui_smoke COMMAND backup_master_gui --smoke-test)
-set_tests_properties(gui_smoke PROPERTIES TIMEOUT 15)
+set_tests_properties(gui_smoke PROPERTIES TIMEOUT 15 RESOURCE_LOCK backup_master_scheduler)

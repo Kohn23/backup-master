@@ -14,50 +14,18 @@ CoreClient::~CoreClient() {
         worker->wait();
         delete worker;
     }
-    for (auto pending : {historyWorker, stopWorker, monitorStopWorker, scheduleWorker}) {
+    for (auto pending : {stopWorker, scheduleWorker}) {
         if (pending) {
             pending->wait();
             delete pending;
         }
     }
-    if (realtimeId) bm_realtime_stop(realtimeId, nullptr);
     if (schedulerRunning) bm_scheduler_stop(nullptr);
     bm_cancel_destroy(token);
 }
 
-void CoreClient::onRealtimeProgress(const bm_progress* info, void* context) {
-    try {
-        auto client = static_cast<CoreClient*>(context);
-        emit client->realtimeProgress(QString("实时备份  %1 / %2 字节  %3")
-            .arg(info->processed_bytes).arg(info->total_bytes).arg(QString::fromUtf8(info->current_path)));
-    } catch (...) {}
-}
-
-void CoreClient::runManagement(std::function<int(bm_error&)> work,
-                               std::function<void(int, QString)> done) {
-    if (busy()) return;
-    auto result = std::make_shared<bm_error>();
-    worker = QThread::create([work = std::move(work), result] {
-        try {
-            int code = work(*result);
-            result->code = code;
-        } catch (...) {
-            result->code = BM_ERR_INTERNAL;
-        }
-    });
-    connect(worker, &QThread::finished, this, [this, result, done = std::move(done)] {
-        worker->wait();
-        delete worker;
-        worker = nullptr;
-        done(result->code, QString::fromUtf8(result->message));
-        if (!worker) emit managementBusy(false);
-    }, Qt::QueuedConnection);
-    emit managementBusy(true);
-    worker->start();
-}
-
 void CoreClient::scheduleExecute(QByteArray id, std::function<void(int, QString)> done) {
-    if (scheduleWorker || stopWorker || monitorStopWorker) {
+    if (scheduleWorker || stopWorker) {
         done(BM_ERR_BUSY, "任务忙碌，请稍后重试");
         return;
     }
@@ -79,15 +47,13 @@ void CoreClient::scheduleExecute(QByteArray id, std::function<void(int, QString)
 
 CloseState CoreClient::closeState() const {
     CloseState state;
-    state.realtime = realtimeId != 0;
-    state.managing = managing();
     state.executing = token || scheduleWorker;
     if (!schedulerRunning) return state;
     bm_schedule_list_result* raw{};
     bm_error error{};
-    if (bm_schedule_list(&raw, &error)) {
+    if (bm_automation_list(&raw, &error)) {
         state.error = QString::fromUtf8(error.message);
-        if (state.error.isEmpty()) state.error = "无法读取定时任务";
+        if (state.error.isEmpty()) state.error = "无法读取自动任务";
         return state;
     }
     std::unique_ptr<void, decltype(&bm_free)> owner(raw, bm_free);
@@ -103,7 +69,7 @@ void CoreClient::cancelScheduled() {
     if (!immediateId.isEmpty()) bm_schedule_cancel(immediateId.constData(), nullptr);
     if (!schedulerRunning) return;
     bm_schedule_list_result* raw{};
-    if (bm_schedule_list(&raw, nullptr)) return;
+    if (bm_automation_list(&raw, nullptr)) return;
     std::unique_ptr<void, decltype(&bm_free)> owner(raw, bm_free);
     for (uint64_t i = 0; i < raw->count; ++i) {
         const auto& task = raw->items[i];
@@ -112,61 +78,21 @@ void CoreClient::cancelScheduled() {
 }
 
 void CoreClient::shutdown() {
-    // 两种停止调用都会等待工作线程。分别发起，避免一方收尾时另一方继续分派。
-    auto stop = [this](bool monitor, uint64_t session) {
-        auto& pending = monitor ? monitorStopWorker : stopWorker;
-        if (pending) return;
-        auto error = std::make_shared<bm_error>();
-        pending = QThread::create([monitor, session, error] {
-            int code = monitor ? bm_realtime_stop(session, error.get()) : bm_scheduler_stop(error.get());
-            error->code = monitor && code == BM_ERR_NOT_FOUND ? BM_OK : code;
-        });
-        connect(pending, &QThread::finished, this, [this, monitor, error] {
-            auto& finished = monitor ? monitorStopWorker : stopWorker;
-            finished->wait();
-            delete finished;
-            finished = nullptr;
-            if (error->code) {
-                emit shutdownFailed(QString::fromUtf8(error->message));
-                return;
-            }
-            if (monitor) realtimeId = 0;
-            else schedulerRunning = false;
-            emit backgroundFinished();
-        }, Qt::QueuedConnection);
-        pending->start();
-    };
-    if (schedulerRunning) stop(false, 0);
-    if (realtimeId && !managing()) stop(true, realtimeId);
-}
-
-void CoreClient::readHistory(std::function<void(QString)> done) {
-    if (draining() || busy()) return;
-    auto text = std::make_shared<QString>();
-    historyWorker = QThread::create([text] {
-        bm_execution_list* logs{};
-        bm_error error{};
-        if (bm_execution_log_recent(10, &logs, &error)) {
-            *text = QString::fromUtf8(error.message);
+    if (!schedulerRunning || stopWorker) return;
+    auto error = std::make_shared<bm_error>();
+    stopWorker = QThread::create([error] { error->code = bm_scheduler_stop(error.get()); });
+    connect(stopWorker, &QThread::finished, this, [this, error] {
+        stopWorker->wait();
+        delete stopWorker;
+        stopWorker = nullptr;
+        if (error->code) {
+            emit shutdownFailed(QString::fromUtf8(error->message));
             return;
         }
-        std::unique_ptr<void, decltype(&bm_free)> owner(logs, bm_free);
-        QStringList lines;
-        for (uint64_t i = 0; i < logs->count; ++i) {
-            const auto& r = logs->items[i];
-            lines << QDateTime::fromSecsSinceEpoch(r.time).toString("MM-dd HH:mm:ss") +
-                "  " + QString::fromUtf8(r.message) + "  " + QString::fromUtf8(r.archive);
-        }
-        *text = lines.join('\n');
-    });
-    connect(historyWorker, &QThread::finished, this, [this, text, done = std::move(done)] {
-        historyWorker->wait();
-        delete historyWorker;
-        historyWorker = nullptr;
-        if (!busy() && !text->isEmpty()) done(*text);
+        schedulerRunning = false;
         emit backgroundFinished();
     }, Qt::QueuedConnection);
-    historyWorker->start();
+    stopWorker->start();
 }
 
 void CoreClient::cancelCurrent() {

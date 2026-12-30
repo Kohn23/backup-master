@@ -7,7 +7,7 @@
 
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
-    // 主窗口构造时即加载定时任务，冒烟检查必须先隔离当前用户配置。
+    // 主窗口构造时即加载自动任务，冒烟检查必须先隔离当前用户配置。
     std::unique_ptr<QTemporaryDir> isolated;
     if (app.arguments().contains("--smoke-test")) {
         isolated = std::make_unique<QTemporaryDir>();

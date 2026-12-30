@@ -11,12 +11,13 @@
 
 class TrayController final : public QObject {
 public:
-    explicit TrayController(QWidget* window, std::function<void()> tasks, std::function<void()> quit)
+    explicit TrayController(QWidget* window, std::function<void(bool)> tasks, std::function<void()> quit)
         : QObject(window), owner(window) {
         if (!QSystemTrayIcon::isSystemTrayAvailable()) return;
         auto menu = new QMenu(window);
         menu->addAction("打开 BackupMaster", this, [this] { restore(); });
-        menu->addAction("查看定时任务", this, [this, tasks] { restore(); tasks(); });
+        menu->addAction("查看定时任务", this, [this, tasks] { restore(); tasks(false); });
+        menu->addAction("查看实时任务", this, [this, tasks] { restore(); tasks(true); });
         menu->addSeparator();
         menu->addAction("退出", this, quit);
         tray = new QSystemTrayIcon(window->style()->standardIcon(QStyle::SP_DriveHDIcon), this);

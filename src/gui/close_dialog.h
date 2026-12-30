@@ -14,14 +14,12 @@ public:
         setText(state.executing ? "当前任务正在执行" : "自动备份仍在运行");
         QStringList details;
         if (!state.error.isEmpty()) {
-            setText("无法确认定时任务状态");
+            setText("无法确认自动任务状态");
             details << state.error;
         } else if (state.enabledTasks) {
-            details << QString("已启动的定时任务：%1 个").arg(state.enabledTasks);
+            details << QString("已启动的自动任务：%1 个").arg(state.enabledTasks);
         }
-        if (state.managing) details << "正在切换实时监测状态。";
-        else if (state.realtime) details << "实时备份已开启，退出时将等待本次实时备份完成。";
-        if (state.automatic()) details << "退出后本程序将停止自动备份，保留定时任务设置。";
+        if (state.automatic()) details << "退出后本程序将停止自动备份，保留自动任务设置。";
         if (state.executing) details << "取消后将等待文件清理或回滚完成。";
         setInformativeText(details.join('\n'));
         if (backgroundAvailable) background = addButton("后台运行", ActionRole);

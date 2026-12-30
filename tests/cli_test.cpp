@@ -118,6 +118,20 @@ TEST_F(FileFixture, CliScheduleLifecycle) {
     EXPECT_FALSE(run({"schedule", "list"}).contains(id));
     run({"schedule", "log"});
     run({"schedule", "add", "--password", "forbidden"}, 2);
+    auto rt = run({"realtime", "add", "--task-name", "实时", "--source", base + "/src/data",
+                   "--archive-dir", base + "/out", "--disabled"}).left(36);
+    ASSERT_EQ(rt.size(), 36);
+    EXPECT_TRUE(run({"realtime", "list"}).contains("未启动"));
+    EXPECT_FALSE(run({"schedule", "list"}).contains(rt));
+    run({"schedule", "remove", "--id", rt}, 1);
+    run({"realtime", "update", "--id", rt, "--task-name", "实时更新", "--source", base + "/src/data",
+         "--archive-dir", base + "/out", "--interval", "42"});
+    EXPECT_TRUE(run({"realtime", "list"}).contains("最小间隔 42 秒"));
+    run({"realtime", "start", "--id", rt});
+    run({"realtime", "execute", "--id", rt});
+    EXPECT_TRUE(run({"realtime", "log", "--id", rt}).contains("备份成功"));
+    run({"realtime", "stop", "--id", rt});
+    run({"realtime", "remove", "--id", rt});
 }
 
 } // namespace bm::test

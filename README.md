@@ -115,7 +115,7 @@ Set-Location .\build\v142\windows-msvc-release\Release
 .\backup-master.exe restore --archive 'D:\Archives\data.bkm' --dest 'D:\Restored'
 ```
 
-单文件备份可直接指定文件路径，例如 `.\backup-master.exe backup --source 'D:\Data\notes.txt' --archive 'D:\Archives\notes.bkm'`。还原到 `D:\Restored` 时会生成 `D:\Restored\notes.txt`。定时备份同样支持单文件。仅目录支持筛选和实时备份。
+单文件备份可直接指定文件路径，例如 `.\backup-master.exe backup --source 'D:\Data\notes.txt' --archive 'D:\Archives\notes.bkm'`。还原到 `D:\Restored` 时会生成 `D:\Restored\notes.txt`。定时和实时任务均支持单文件，只有目录支持筛选。
 
 每一步成功后再执行下一步。如需加密，在以上三条命令末尾分别加上 `--password-stdin`，按提示输入同一密码。
 
@@ -141,15 +141,26 @@ Set-Location .\build\v142\windows-msvc-release\Release
 
 图形界面分别选择日期和时间，执行间隔可组合周、天、小时、分钟、秒，并预览未来两次执行时间。命令行的 `--interval` 仍以秒为单位。新建默认启动，到下一计划点才执行。只保存可用 `--disabled`。立即备份不改变启动状态或原周期。用 `schedule update` 更新时提供完整的源、目标、名称、周期和处理选项，省略加密选项会保持原加密状态。加密任务使用 `--password-stdin` 设置密码，由当前 Windows 用户的 DPAPI 保护。显式传入 `--unencrypted` 可关闭加密。旧任务首次需补录密码，旧归档仍需原密码。
 
-保存配置后，调度器运行期间才会按时执行任务。图形界面启动时会自动接管定时任务，点击关闭或按 Alt+F4 时，空闲且没有已启动的自动任务会直接退出。有任务时可选择后台运行、退出或返回。手动操作或定时备份执行中，可等本次完成或取消后退出。实时备份会等待当前写入完成。托盘菜单中的“退出”可彻底关闭本程序。若图形界面正在运行，无需再运行 `schedule run`。调度期间可在另一个终端查询列表和日志。
+保存配置后，调度器运行期间才会按时执行任务。图形界面启动时会自动接管定时和实时任务，点击关闭或按 Alt+F4 时，空闲且没有已启动的自动任务会直接退出。有任务时可选择后台运行、退出或返回。手动操作或自动备份执行中，可等本次完成或取消后退出。托盘菜单中的“退出”可彻底关闭本程序。若图形界面正在运行，无需再运行 `schedule run`。调度期间可在另一个终端查询列表和日志。
 
 #### 实时备份
 
-监测源目录的文件变化，自动生成新归档。按 `Ctrl+C` 停止监测。
+在实时备份页创建文件或目录任务。首次启动建立全量备份，之后静默 5 秒或连续变化 5 分钟触发，最小间隔默认 60 秒。默认保留最近 10 份，删除任务保留已有归档。程序退出期间不监测，重新运行时按文件元数据检查离线变化，大小和时间等信息均未变化的修改可能漏检。两类任务不能重名。打开 GUI 或运行 `schedule run`、`realtime run` 中的任一命令即可承载两类任务。托盘菜单可以分别查看定时和实时任务。
 
 ```powershell
+.\backup-master.exe realtime add --task-name '笔记' --source 'D:\Data\notes.txt' --archive-dir 'D:\Archives'
+.\backup-master.exe realtime list
+.\backup-master.exe realtime execute --id UUID
+.\backup-master.exe realtime log --id UUID
+.\backup-master.exe realtime stop --id UUID
+.\backup-master.exe realtime start --id UUID
+# 未打开 GUI 时运行，Ctrl+C 结束本进程
+.\backup-master.exe realtime run
+# 也可仅临时监测目录，不保存任务
 .\backup-master.exe realtime run --watch 'D:\Data' --archive-dir 'D:\Archives'
 ```
+
+使用 `realtime update` 时提供完整任务参数。`--interval` 设置最小间隔秒数，`--max-count` 和 `--max-age-days` 分别限制份数和天数，0 表示该项不限。使用 `realtime remove --id UUID` 删除任务。
 
 ## 自动化测试
 

@@ -30,8 +30,8 @@ inline QString interval(uint32_t seconds) {
 
 class ScheduleEditDialog final : public QDialog {
 public:
-    ScheduleEditDialog(QWidget* parent, const bm_schedule_config* task, uint64_t revision) : QDialog(parent) {
-        setWindowTitle(task ? "编辑任务" : "新建定时备份");
+    ScheduleEditDialog(QWidget* parent, const bm_schedule_config* task, uint64_t revision, bool realtime = false) : QDialog(parent) {
+        setWindowTitle(task ? "编辑任务" : realtime ? "新建实时备份" : "新建定时备份");
         resize(660, 650);
         auto layout = new QVBoxLayout(this);
         auto scroll = new QScrollArea;
@@ -48,7 +48,7 @@ public:
         form->addRow("任务名称", name);
         auto source = pathField(form, "备份源", "选择文件或文件夹", "scheduleRoot", Selection::SOURCE);
         auto directory = pathField(form, "归档目录", "选择归档保存位置", "scheduleDir", Selection::DIRECTORY);
-        const auto initial = task ? QDateTime::fromSecsSinceEpoch(task->first_run)
+        const auto initial = task && !realtime ? QDateTime::fromSecsSinceEpoch(task->first_run)
                                   : QDateTime::currentDateTime().addSecs(3600);
         auto date = new QDateEdit(initial.date());
         date->setObjectName("scheduleDate");
@@ -61,10 +61,11 @@ public:
         first->addWidget(date, 3);
         first->addWidget(time, 2);
         form->addRow("首次执行", first);
+        if (realtime) form->setRowVisible(first, false);
 
         auto period = new QGridLayout;
         std::array<QSpinBox*, 5> fields{};
-        uint32_t seconds = task ? task->interval_seconds : 3600u;
+        uint32_t seconds = task ? task->interval_seconds : realtime ? 60u : 3600u;
         for (size_t i = 0; i < fields.size(); ++i) {
             auto field = new QSpinBox;
             fields[i] = field;
@@ -75,7 +76,7 @@ public:
             seconds %= schedule::scales[i];
             period->addWidget(field, int(i / 3), int(i % 3));
         }
-        form->addRow("执行间隔", period);
+        form->addRow(realtime ? "最小间隔" : "执行间隔", period);
         auto durationSeconds = [fields] {
             uint64_t seconds = 0;
             for (size_t i = 0; i < fields.size(); ++i)
@@ -89,12 +90,13 @@ public:
         auto enabled = new QCheckBox("创建后启动");
         enabled->setChecked(!task || task->enabled);
         if (!task) form->addRow(enabled);
-        form->addRow("计划预览", preview);
+        form->addRow(realtime ? "触发规则" : "计划预览", preview);
         auto updatePreview = [=] {
             auto duration = durationSeconds();
             auto start = startTime();
             if (!duration || duration > UINT32_MAX)
                 return preview->setText("间隔须为 1～4294967295 秒。");
+            if (realtime) return preview->setText("首次启动建立全量备份。静默 5 秒或连续变化 5 分钟后，满足最小间隔即备份。");
             if (!start.isValid() || start.toSecsSinceEpoch() < 0)
                 return preview->setText("首次执行时间无效。");
             auto next = schedule::nextRun(start.toSecsSinceEpoch(), qint64(duration), QDateTime::currentSecsSinceEpoch());
@@ -122,7 +124,7 @@ public:
             retention->addWidget(spin);
             return spin;
         };
-        auto count = limit("份数", task ? task->max_count : 0);
+        auto count = limit("份数", task ? task->max_count : realtime ? 10 : 0);
         auto days = limit("天数", task ? task->max_age_days : 0);
         form->addRow("保留上限", retention);
         form->addRow(new QLabel("成功后清理超过任一上限的旧归档，始终保留最新一份。"));
@@ -228,8 +230,8 @@ public:
             bm_error error{};
             char id[37]{};
             uint64_t updated{};
-            int code = task ? bm_schedule_update(&c, revision, &updated, &error)
-                            : bm_schedule_create(&c, revision, id, &updated, &error);
+            int code = task ? (realtime ? bm_realtime_task_update : bm_schedule_update)(&c, revision, &updated, &error)
+                            : (realtime ? bm_realtime_task_create : bm_schedule_create)(&c, revision, id, &updated, &error);
             if (code) return message->setText(QString::fromUtf8(error.message));
             password->clear();
             confirm->clear();

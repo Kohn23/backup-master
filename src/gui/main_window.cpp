@@ -192,129 +192,6 @@ public:
 };
 #endif
 
-class RealtimePage final : public QWidget {
-public:
-    explicit RealtimePage(CoreClient& owner) : client(owner) {
-        auto layout = new QVBoxLayout(this);
-        layout->setContentsMargins(0, 0, 0, 0);
-        auto heading = new QLabel("实时备份");
-        heading->setObjectName("heading");
-        layout->addWidget(heading);
-        auto scroll = new QScrollArea;
-        scroll->setWidgetResizable(true);
-        scroll->setFrameShape(QFrame::NoFrame);
-        auto body = new QWidget;
-        auto form = new QFormLayout(body);
-        form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-        scroll->setWidget(body);
-        layout->addWidget(scroll, 1);
-        source = pathField(form, "监视目录", "选择文件夹",
-                           "watchRoot", Selection::DIRECTORY);
-        directory = pathField(form, "归档目录", "选择源目录外的文件夹",
-                              "watchDir", Selection::DIRECTORY);
-        prefix = new QLineEdit("backup");
-        form->addRow("归档前缀", prefix);
-        auto settings = new QHBoxLayout;
-        compression = new QComboBox;
-        compression->addItems({"无压缩", "RLE", "Huffman", "LZ77"});
-        overwrite = new QComboBox;
-        overwrite->addItems({"唯一命名", "覆盖", "冲突报错"});
-        settings->addWidget(compression);
-        settings->addWidget(overwrite);
-        filters = new FilterDialog(this);
-        auto choose = new QPushButton("筛选…");
-        settings->addWidget(choose);
-        connect(choose, &QPushButton::clicked, this, [this] {
-            TaskOptions old;
-            filters->collect(old);
-            if (filters->exec() != QDialog::Accepted) filters->load(old.filters);
-        });
-        form->addRow("处理选项", settings);
-        encrypted = new QCheckBox("加密");
-        password = passwordBox("watchSecret", "仅本次会话有效，重启后需重新输入");
-        password->setEnabled(false);
-        connect(encrypted, &QCheckBox::toggled, this, [this](bool on) {
-            password->clear();
-            password->setEnabled(on);
-        });
-        form->addRow(encrypted, password);
-        auto actions = new QHBoxLayout;
-        toggle = new QPushButton;
-        toggle->setObjectName("watchToggle");
-        toggle->setProperty("primary", true);
-        connect(toggle, &QPushButton::clicked, this, [this] { execute(running ? Action::STOP : Action::START); });
-        actions->addWidget(toggle);
-        layout->addLayout(actions);
-        message = new QLabel;
-        message->setTextFormat(Qt::PlainText);
-        message->setWordWrap(true);
-        layout->addWidget(message);
-        updateState();
-
-        auto timer = new QTimer(this);
-        connect(timer, &QTimer::timeout, this, [this] {
-            if (!isVisible() || !isEnabled()) return;
-            client.readHistory([this](QString text) {
-                if (isVisible() && isEnabled()) history(text);
-            });
-        });
-        timer->start(1500);
-    }
-
-    std::function<void(QString)> history = [](QString) {};
-private:
-    enum class Action { START, STOP };
-
-    void updateState() {
-        toggle->setText(running ? "停止监测" : "开启监测");
-        message->setText(running ? "运行中" : "未启动");
-    }
-
-    void execute(Action action) {
-        if (client.busy()) return;
-        if (action == Action::START &&
-            overwrite->currentIndex() == BM_OVERWRITE_REPLACE &&
-            QMessageBox::question(this, "覆盖确认", "允许自动任务替换同名归档？") != QMessageBox::Yes) return;
-        auto input = std::make_shared<AutomationInput>();
-        input->source = source->text().toUtf8();
-        input->directory = directory->text().toUtf8();
-        input->prefix = prefix->text().toUtf8();
-        input->options.password = password->text().toUtf8();
-        password->clear();
-        filters->collect(input->options);
-        auto& c = input->config;
-        c.compression = compression->currentIndex();
-        c.overwrite = overwrite->currentIndex();
-        c.encrypted = encrypted->isChecked();
-        input->bind();
-        auto session = std::make_shared<uint64_t>(sessionId);
-        auto owner = &client;
-        client.runManagement([=](bm_error& error) mutable -> int {
-            auto& cfg = input->config;
-            const char* secret = input->options.password.constData();
-            if (action == Action::STOP) return bm_realtime_stop(*session, &error);
-            return bm_realtime_start(&cfg, secret, CoreClient::onRealtimeProgress, owner, session.get(), &error);
-        }, [=](int code, QString text) {
-            input->options.clearPassword();
-            if (code) { message->setText(text); return; }
-            running = action == Action::START;
-            sessionId = running ? *session : 0;
-            client.realtimeId = sessionId;
-            updateState();
-        });
-    }
-
-    CoreClient& client;
-    bool running{};
-    uint64_t sessionId{};
-    QComboBox *compression{}, *overwrite{};
-    QLineEdit *source{}, *directory{}, *prefix{}, *password{};
-    QCheckBox *encrypted{};
-    FilterDialog* filters{};
-    QPushButton* toggle{};
-    QLabel* message{};
-};
-
 class TaskProgressDialog final : public QWidget {
 public:
     explicit TaskProgressDialog(CoreClient& client) {
@@ -346,8 +223,6 @@ public:
         });
         connect(&client, &CoreClient::progress, this, &TaskProgressDialog::updateProgress, Qt::QueuedConnection);
     }
-
-    void showHistory(const QString& text) { details->setPlainText(text); }
 
     void begin() {
         details->clear();
@@ -418,8 +293,8 @@ MainWindow::MainWindow(bool desktop) {
     pages->addWidget(backup);
     pages->addWidget(restore);
     auto schedule = new SchedulePage(client, desktop);
-    if (desktop) tray = new TrayController(this, [nav] { nav->setCurrentRow(2); }, [this] { requestExit(); });
-    auto realtime = new RealtimePage(client);
+    if (desktop) tray = new TrayController(this, [nav](bool realtime) { nav->setCurrentRow(realtime ? 3 : 2); }, [this] { requestExit(); });
+    auto realtime = new SchedulePage(client, false, true);
     pages->addWidget(schedule);
     pages->addWidget(realtime);
 #ifndef BM_DISABLE_VERIFY
@@ -430,15 +305,6 @@ MainWindow::MainWindow(bool desktop) {
     });
     pages->addWidget(verify);
 #endif
-    realtime->history = [status](QString text) { status->showHistory(text); };
-    connect(&client, &CoreClient::realtimeProgress, this, [=](QString text) {
-        if (!client.busy() && realtime->isVisible()) status->showHistory(text);
-    }, Qt::QueuedConnection);
-    connect(&client, &CoreClient::managementBusy, this, [=](bool active) {
-        pages->setEnabled(!active);
-        nav->setEnabled(!active);
-        if (!active && exiting) close();
-    });
     connect(nav, &QListWidget::currentRowChanged, pages, &QStackedWidget::setCurrentIndex);
     connect(&client, &CoreClient::backgroundFinished, this, [this] {
         if (exiting) close();
@@ -454,6 +320,7 @@ MainWindow::MainWindow(bool desktop) {
     });
     connect(nav, &QListWidget::currentRowChanged, this, [=](int index) {
         if (pages->widget(index) == schedule) schedule->refresh();
+        if (pages->widget(index) == realtime) realtime->refresh();
         for (auto edit : pages->findChildren<QLineEdit*>()) {
             if (edit->echoMode() == QLineEdit::Password) edit->clear();
         }

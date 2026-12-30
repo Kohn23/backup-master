@@ -85,7 +85,7 @@ int automatic(int argc, wchar_t** argv) {
     if (argc < 3) throw std::invalid_argument("command");
     bool realtime = std::wstring(argv[1]) == L"realtime";
     std::wstring action(argv[2]);
-    if (realtime && action != L"run") throw std::invalid_argument("action");
+    auto listTasks = realtime ? bm_realtime_task_list : bm_schedule_list;
     if (action == L"log" && argc == 3) return listLog();
     std::map<std::string, std::string> args;
     std::vector<std::pair<std::string, std::string>> fields;
@@ -112,7 +112,7 @@ int automatic(int argc, wchar_t** argv) {
     bm_error error{};
     if (action == L"list" && argc == 3) {
         bm_schedule_list_result* list{};
-        auto code = bm_schedule_list(&list, &error);
+        auto code = listTasks(&list, &error);
         if (code) return status(code, error);
         std::cout << "配置版本 " << list->revision << '\n';
         if (!list->host_running) std::cout << "没有后台进程，请打开图形界面或运行 schedule run。\n";
@@ -123,19 +123,38 @@ int automatic(int argc, wchar_t** argv) {
                           item.enabled ? "已启动" : "未启动")
                       << (item.encrypted ? " 加密" : "")
                       << (item.single_file ? " 文件 " : " 目录 ") << item.source_root << " -> " << item.archive_dir
-                      << " 周期 " << item.interval_seconds << " 秒 下次 " << item.next_run << " " << item.last_status << '\n';
+                      << (realtime ? " 最小间隔 " : " 周期 ") << item.interval_seconds << " 秒";
+            if (!realtime) std::cout << " 下次 " << item.next_run;
+            std::cout << " " << item.last_status << '\n';
         }
         bm_free(list);
         return 0;
     }
-    if (!realtime && args.count("--prefix")) {
-        std::cerr << "定时归档使用任务名称，请使用 --task-name。\n";
+    bool temporary = realtime && action == L"run" && args.count("--watch");
+    if (realtime && (args.count("--first") || (action == L"run" && !temporary && argc != 3)))
+        throw std::invalid_argument("realtime");
+    if (args.count("--watch") && !temporary) throw std::invalid_argument("watch");
+    if (!temporary && args.count("--prefix")) {
+        std::cerr << "任务归档使用任务名称，请使用 --task-name。\n";
         return 2;
     }
     if (unencrypted && (encrypted || stdinSecret || action != L"update")) throw std::invalid_argument("encryption");
     if (stdinSecret && action != L"run" && action != L"add" && action != L"update")
         throw std::invalid_argument("password");
     auto id = args["--id"];
+    if (!id.empty() && action != L"run" && action != L"add") {
+        bm_schedule_list_result* snapshot{};
+        auto code = listTasks(&snapshot, &error);
+        if (code) return status(code, error);
+        bool found = false;
+        for (uint64_t i = 0; i < snapshot->count; ++i)
+            if (id == snapshot->items[i].task_id) found = true;
+        bm_free(snapshot);
+        if (!found) {
+            std::cerr << "此类型中没有该任务。\n";
+            return 1;
+        }
+    }
     if (!id.empty() && action == L"log") return listLog(id.c_str());
     if (!id.empty() && action == L"execute") {
         stopping = false;
@@ -159,10 +178,14 @@ int automatic(int argc, wchar_t** argv) {
     c.task_id = id.c_str();
     c.enabled = !disabled;
     c.encrypted = encrypted || stdinSecret;
-    c.source_root = args[realtime ? "--watch" : "--source"].c_str();
+    c.source_root = args[temporary ? "--watch" : "--source"].c_str();
     c.archive_dir = args["--archive-dir"].c_str();
     c.name = args["--task-name"].c_str();
     c.prefix = args.count("--prefix") ? args["--prefix"].c_str() : "backup";
+    if (realtime) {
+        c.interval_seconds = 60;
+        c.max_count = 10;
+    }
     if (args.count("--interval")) c.interval_seconds = uint32_t(numeric(args["--interval"]));
     if (args.count("--first")) c.first_run = numeric(args["--first"], 253402300799LL);
     else if (action == L"add") c.first_run = std::time(nullptr) + c.interval_seconds;
@@ -179,7 +202,7 @@ int automatic(int argc, wchar_t** argv) {
     if (action == L"run") {
         Password password;
         if (stdinSecret) password.readPasswordStdin();
-        return foreground(realtime, c, password, id);
+        return foreground(temporary, c, password, id);
     }
     Password saved;
     if (stdinSecret) {
@@ -191,7 +214,7 @@ int automatic(int argc, wchar_t** argv) {
     if (args.count("--revision")) revision = numeric(args.at("--revision"), UINT64_MAX);
     if (!args.count("--revision") || action == L"update") {
         bm_schedule_list_result* list{};
-        auto code = bm_schedule_list(&list, &error);
+        auto code = listTasks(&list, &error);
         if (code) return status(code, error);
         if (!args.count("--revision")) revision = list->revision;
         if (action == L"update") {
@@ -212,10 +235,10 @@ int automatic(int argc, wchar_t** argv) {
         if (!code) ++revision;
     } else if (action == L"add") {
         char created[37]{};
-        code = bm_schedule_create(&c, revision, created, &revision, &error);
+        code = (realtime ? bm_realtime_task_create : bm_schedule_create)(&c, revision, created, &revision, &error);
         if (!code) std::cout << created << '\n';
     } else if (action == L"update" && !id.empty()) {
-        code = bm_schedule_update(&c, revision, &revision, &error);
+        code = (realtime ? bm_realtime_task_update : bm_schedule_update)(&c, revision, &revision, &error);
     } else if (action == L"remove" && !id.empty()) {
         code = bm_schedule_remove(id.c_str(), revision, &revision, &error);
     } else throw std::invalid_argument("action");

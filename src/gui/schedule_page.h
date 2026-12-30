@@ -24,7 +24,7 @@ inline QString state(const bm_schedule_config& task) {
 
 class ScheduleDetailDialog final : public QDialog {
 public:
-    ScheduleDetailDialog(QWidget* parent, const bm_schedule_config& task) : QDialog(parent) {
+    ScheduleDetailDialog(QWidget* parent, const bm_schedule_config& task, bool realtime = false) : QDialog(parent) {
         setWindowTitle("任务详情");
         resize(580, 420);
         auto layout = new QVBoxLayout(this);
@@ -34,13 +34,20 @@ public:
         QStringList lines{QString::fromUtf8(task.name) + "    " + state(task), QString::fromUtf8(task.task_id),
             QString(task.single_file ? "文件  " : "目录  ") + QString::fromUtf8(task.source_root),
             "归档目录  " + QString::fromUtf8(task.archive_dir),
-            "首次执行  " + stamp(task.first_run), "执行周期  " + interval(task.interval_seconds),
-            "下次执行  " + stamp(task.next_run),
+        };
+        if (realtime) {
+            lines << "监测变化，静默 5 秒或连续变化 5 分钟后触发"
+                  << "最小间隔  " + interval(task.interval_seconds);
+        } else {
+            lines << "首次执行  " + stamp(task.first_run) << "执行周期  " + interval(task.interval_seconds)
+                  << "下次执行  " + stamp(task.next_run);
+        }
+        lines.append(QStringList{
             QString("保留上限  %1 份 / %2 天（0 表示不限）").arg(task.max_count).arg(task.max_age_days),
             QStringList{"无压缩","RLE","Huffman","LZ77"}.value(task.compression) +
                 QString(task.encrypted ? "    加密" : "    未加密") + "    " +
                 QStringList{"唯一命名","覆盖","冲突报错"}.value(task.overwrite),
-            "上次结果  " + QString::fromUtf8(task.last_status)};
+            "上次结果  " + QString::fromUtf8(task.last_status)});
         if (task.credential_error) lines << "本地凭据不可用，请编辑并重新输入密码。";
         for (uint32_t i = 0; i < task.filter_count; ++i)
             lines << QString::fromUtf8(task.filters[i].key) + "  " + QString::fromUtf8(task.filters[i].value);
@@ -69,7 +76,7 @@ public:
             const auto& r = raw->items[i];
             QString timing = r.started ? stamp(r.started) + " → " + stamp(r.time) +
                 QString("（%1 秒）").arg(r.time - r.started) : stamp(r.time);
-            text->appendPlainText(QString(r.immediate ? "立即备份  " : "定时记录  ") + schedule::result(r.code) + "  " + timing +
+            text->appendPlainText(QString(r.immediate ? "立即备份  " : "自动记录  ") + schedule::result(r.code) + "  " + timing +
                 "\n" + QString::fromUtf8(r.message) + "  " + QString::fromUtf8(r.archive) + "\n");
         }
     }
@@ -112,12 +119,16 @@ private:
 
 class ScheduleTableModel final : public QStandardItemModel {
 public:
-    ScheduleTableModel() {
+    explicit ScheduleTableModel(bool realtime) {
+        if (realtime) {
+            setHorizontalHeaderLabels({"任务名称", "状态", "最小间隔", "监测源", "上次结果", "操作"});
+            return;
+        }
         setHorizontalHeaderLabels({"任务名称", "状态", "周期", "下次执行", "上次结果", "操作"});
     }
-    void setTask(int row, const bm_schedule_config& c) {
+    void setTask(int row, const bm_schedule_config& c, bool realtime) {
         QStringList data{QString(c.encrypted ? "🔒 " : "") + QString::fromUtf8(c.name), state(c),
-            interval(c.interval_seconds), stamp(c.next_run), result(c.last_code)};
+            interval(c.interval_seconds), realtime ? QString::fromUtf8(c.source_root) : stamp(c.next_run), result(c.last_code)};
         for (int col = 0; col < data.size(); ++col) {
             auto cell = index(row, col);
             setData(cell, data[col]);
@@ -131,16 +142,17 @@ public:
 
 class SchedulePage final : public QWidget {
 public:
-    SchedulePage(CoreClient& owner, bool desktop) : client(owner) {
+    SchedulePage(CoreClient& owner, bool desktop, bool monitor = false)
+        : client(owner), realtime(monitor), model(monitor) {
         auto layout = new QVBoxLayout(this);
         layout->setContentsMargins(0, 0, 0, 0);
         auto header = new QHBoxLayout;
-        auto title = new QLabel("定时备份");
+        auto title = new QLabel(realtime ? "实时备份" : "定时备份");
         title->setObjectName("heading");
         header->addWidget(title);
         header->addStretch();
         auto add = new QPushButton("＋ 新建任务");
-        add->setObjectName("scheduleAdd");
+        add->setObjectName(realtime ? "realtimeAdd" : "scheduleAdd");
         add->setProperty("primary", true);
         header->addWidget(add);
         layout->addLayout(header);
@@ -148,7 +160,7 @@ public:
         summary->setWordWrap(true);
         layout->addWidget(summary);
         table = new QTableView;
-        table->setObjectName("scheduleTable");
+        table->setObjectName(realtime ? "realtimeTable" : "scheduleTable");
         table->setModel(&model);
         table->setEditTriggers(QAbstractItemView::NoEditTriggers);
         table->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -181,12 +193,12 @@ public:
         }
         connect(add, &QPushButton::clicked, this, [this] {
             auto snapshot = list;
-            if (snapshot && ScheduleEditDialog(this, nullptr, snapshot->revision).exec() == QDialog::Accepted)
+            if (snapshot && ScheduleEditDialog(this, nullptr, snapshot->revision, realtime).exec() == QDialog::Accepted)
                 message->setText("任务已保存");
             refresh();
         });
         connect(table, &QTableView::doubleClicked, this, [this](QModelIndex cell) {
-            if (list && cell.column() != 5) schedule::ScheduleDetailDialog(this, list->items[cell.row()]).exec();
+            if (list && cell.column() != 5) schedule::ScheduleDetailDialog(this, list->items[cell.row()], realtime).exec();
         });
         auto timer = new QTimer(this);
         connect(timer, &QTimer::timeout, this, [this] {
@@ -205,7 +217,7 @@ public:
             if (code && code != BM_ERR_BUSY) message->setText(QString::fromUtf8(error.message));
         }
         bm_schedule_list_result* raw{};
-        if (bm_schedule_list(&raw, &error)) {
+        if ((realtime ? bm_realtime_task_list : bm_schedule_list)(&raw, &error)) {
             message->setText(QString::fromUtf8(error.message));
             return;
         }
@@ -218,7 +230,7 @@ public:
             started += c.enabled && !c.credential_error && !c.running;
             running += c.running;
             invalid += c.credential_error;
-            model.setTask(i, c);
+            model.setTask(i, c, realtime);
             if (progress && progress->id == c.task_id) {
                 tracked = true;
                 progress->display(c);
@@ -232,9 +244,9 @@ public:
             auto row = new QHBoxLayout(actions);
             row->setContentsMargins(2, 4, 2, 4);
             auto primary = new QPushButton(c.running ? "进度" : c.credential_error ? "补录" : c.enabled ? "停止" : "启动");
-            primary->setObjectName("schedulePrimary");
+            primary->setObjectName(realtime ? "realtimePrimary" : "schedulePrimary");
             auto more = new QPushButton("更多");
-            more->setObjectName("scheduleMore");
+            more->setObjectName(realtime ? "realtimeMore" : "scheduleMore");
             row->addWidget(primary);
             row->addWidget(more);
             connect(primary, &QPushButton::clicked, this, [this, i] { operate(i, false); });
@@ -278,9 +290,9 @@ private:
         }
         int code = 0;
         if (action == "编辑") {
-            if (ScheduleEditDialog(this, &c, rev).exec() == QDialog::Accepted) message->setText("任务已保存");
+            if (ScheduleEditDialog(this, &c, rev, realtime).exec() == QDialog::Accepted) message->setText("任务已保存");
         }
-        else if (action == "详情") ScheduleDetailDialog(this, c).exec();
+        else if (action == "详情") ScheduleDetailDialog(this, c, realtime).exec();
         else if (action == "执行记录") ScheduleHistoryDialog(this, c.task_id).exec();
         else if (action == "删除") {
             if (QMessageBox::question(this, "删除任务", "确认删除任务？已有归档将保留。") != QMessageBox::Yes) return;
@@ -318,6 +330,7 @@ private:
     }
 
     CoreClient& client;
+    bool realtime;
     schedule::ScheduleTableModel model;
     QTableView* table;
     QLabel *summary, *message;

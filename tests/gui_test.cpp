@@ -285,26 +285,40 @@ TEST_F(FileFixture, GuiRoundTripProgressAndCancel) {
     EXPECT_TRUE(list->host_running);
     bm_free(list);
     nav->setCurrentRow(3);
-    field("watchRoot")->setText(base + "/源");
-    field("watchDir")->setText(base + "/out");
-    button("watchToggle")->click();
-    ASSERT_TRUE(wait());
-    ASSERT_EQ(button("watchToggle")->text(), "停止监测");
-    put(src + "/a", "update");
+    QTimer::singleShot(0, &window, [&] {
+        field("scheduleRoot")->setText(base + "/源");
+        field("scheduleName")->setText("实时目录");
+        field("scheduleDir")->setText(base + "/out");
+        EXPECT_FALSE(window.findChild<QDateEdit*>("scheduleDate")->isVisible());
+        EXPECT_EQ(window.findChild<QSpinBox*>("interval3")->value(), 1);
+        button("scheduleSave")->click();
+    });
+    button("realtimeAdd")->click();
+    auto watch = window.findChild<QTableView*>("realtimeTable");
+    ASSERT_EQ(watch->model()->rowCount(), 1);
+    auto watchState = [&] { return watch->model()->index(0, 1).data().toString(); };
     QElapsedTimer timer;
     timer.start();
-    while (fs.enumerate(root + "/out").empty() && timer.elapsed() < 5000) {
+    while ((fs.enumerate(root + "/out").empty() || watchState() != "已启动") && timer.elapsed() < 5000) {
         app.processEvents();
         Sleep(50);
     }
-    button("watchToggle")->click();
-    ASSERT_TRUE(wait());
-    EXPECT_EQ(button("watchToggle")->text(), "开启监测");
+    ASSERT_EQ(fs.enumerate(root + "/out").size(), 1u);
+    ASSERT_EQ(watchState(), "已启动");
+    auto toggleWatch = [&] {
+        watch->indexWidget(watch->model()->index(0, 5))->findChild<QPushButton*>("realtimePrimary")->click();
+    };
+    toggleWatch();
+    EXPECT_EQ(watchState(), "未启动");
+    toggleWatch();
+    // 重新启动监测，无变化时不能重复归档。
+    timer.restart();
+    while (timer.elapsed() < 1300) {
+        app.processEvents();
+        Sleep(10);
+    }
+    ASSERT_EQ(watchState(), "已启动");
     EXPECT_EQ(fs.enumerate(root + "/out").size(), 1u);
-    // 与手动备份共用源目录，启动线程退出不得触发额外备份。
-    button("watchToggle")->click();
-    ASSERT_TRUE(wait());
-    ASSERT_EQ(button("watchToggle")->text(), "停止监测");
     nav->setCurrentRow(2);
     EXPECT_EQ(button("schedulerToggle"), nullptr);
     EXPECT_EQ(state(), "已启动");
@@ -339,9 +353,18 @@ TEST_F(FileFixture, GuiRoundTripProgressAndCancel) {
     }
     EXPECT_FALSE(window.isVisible());
     EXPECT_EQ(fs.enumerate(root + "/out").size(), 1u) << "before subsequent writes";
+    bm_schedule_list_result* monitored{};
+    ASSERT_EQ(bm_realtime_task_list(&monitored, nullptr), BM_OK);
+    ASSERT_EQ(monitored->count, 1u);
+    EXPECT_FALSE(monitored->host_running);
+    EXPECT_TRUE(monitored->items->enabled);
+    EXPECT_EQ(monitored->items->max_count, 10u);
     put(src + "/later", "after close");
     Sleep(650);
     EXPECT_EQ(fs.enumerate(root + "/out").size(), 1u);
+    uint64_t removed{};
+    ASSERT_EQ(bm_schedule_remove(monitored->items->task_id, monitored->revision, &removed, nullptr), BM_OK);
+    bm_free(monitored);
     {
         MainWindow finish(false);
         finish.setAttribute(Qt::WA_DontShowOnScreen);
