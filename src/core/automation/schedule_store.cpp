@@ -91,7 +91,13 @@ ScheduleConfig parseConfig(const std::string& line) {
     opt(f.maxSize);
     opt(f.after);
     opt(f.before);
-    require(in.peek() == EOF && serializeConfig(c) == line);
+    if (in.peek() != EOF) {
+        require(bool(in >> c.singleFile >> std::quoted(c.credential)));
+        require(c.credential.empty() || (c.encrypted && validId(c.credential)));
+        require(in.peek() == EOF && serializeConfig(c) == line);
+    } else {
+        require(serializeConfig(c) == line + " 0 \"\"");
+    }
     checkFields(c, false);
     return c;
 }
@@ -102,9 +108,16 @@ void validateConfig(ScheduleConfig& c, bool realtime) {
     FileSystemAdapter disk;
     c.sourceRoot = disk.absolutePath(c.sourceRoot);
     c.archiveDir = disk.absolutePath(c.archiveDir);
-    auto source = disk.lockDirectory(c.sourceRoot, FILE_LIST_DIRECTORY);
+    auto type = disk.fileInfo(c.sourceRoot).type;
+    c.singleFile = type == EntryType::REGULAR;
+    auto path = fs::u8path(c.sourceRoot);
+    if (path.filename().empty() || (path.root_name().wstring().size() > 2 && path.relative_path() == path.filename()) ||
+        (type != EntryType::DIRECTORY && !c.singleFile) || (c.singleFile && (realtime || !c.filter.empty()))) {
+        throw Error(ErrorCode::INVALID_ARG, "请选择普通文件或非根目录，单文件不能筛选或实时监控");
+    }
+    auto source = c.singleFile ? disk.openRead(c.sourceRoot) : disk.lockDirectory(c.sourceRoot, FILE_LIST_DIRECTORY);
     auto destination = disk.lockDirectory(c.archiveDir, FILE_ADD_FILE);
-    if (PathValidator::within(disk.finalPath(c.sourceRoot), disk.finalPath(c.archiveDir))) {
+    if (!c.singleFile && PathValidator::within(disk.finalPath(c.sourceRoot), disk.finalPath(c.archiveDir))) {
         throw Error(ErrorCode::INVALID_ARG, "归档目录必须位于源目录外", c.archiveDir);
     }
 }
@@ -131,6 +144,7 @@ std::string serializeConfig(const ScheduleConfig& c) {
     opt(f.maxSize);
     opt(f.after);
     opt(f.before);
+    out << ' ' << c.singleFile << ' ' << std::quoted(c.credential);
     auto text = out.str();
     if (text.find_first_of("\r\n") != text.npos || text.find('\0') != text.npos) {
         throw Error(ErrorCode::INVALID_ARG, "任务参数含非法字符");

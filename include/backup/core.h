@@ -172,6 +172,10 @@ typedef struct bm_schedule_config {
     const bm_filter* filters;
     int64_t next_run; /* 只读 */
     const char* last_status; /* 只读 */
+    const char* password; /* 创建/更新时借用，空指针沿用凭据，查询始终为空 */
+    int32_t single_file, running, local, credential_error; /* 只读 */
+    uint64_t processed, total;
+    int32_t last_code; /* -1 无记录 */
 } bm_schedule_config;
 
 typedef struct bm_schedule_list_result {
@@ -179,6 +183,7 @@ typedef struct bm_schedule_list_result {
     uint64_t revision;
     uint64_t count;
     const bm_schedule_config* items;
+    int32_t host_running;
 } bm_schedule_list_result;
 
 typedef struct bm_execution_record {
@@ -187,6 +192,8 @@ typedef struct bm_execution_record {
     const char* task_id;
     const char* message;
     const char* archive;
+    int64_t started;
+    int32_t immediate;
 } bm_execution_record;
 
 typedef struct bm_execution_list {
@@ -203,6 +210,11 @@ BM_API int32_t __cdecl bm_schedule_create(const bm_schedule_config* config, uint
 BM_API int32_t __cdecl bm_schedule_update(const bm_schedule_config* config, uint64_t expected,
     uint64_t* revision, bm_error* error);
 BM_API int32_t __cdecl bm_schedule_remove(const char* id, uint64_t expected, uint64_t* revision, bm_error* error);
+BM_API int32_t __cdecl bm_schedule_set_enabled(const char* id, int32_t enabled, uint64_t expected, bm_error* error);
+/* 同步执行一次，取消与进度查询可在同进程其他线程发起。 */
+BM_API int32_t __cdecl bm_schedule_execute(const char* id, bm_error* error);
+BM_API int32_t __cdecl bm_schedule_cancel(const char* id, bm_error* error);
+BM_API int32_t __cdecl bm_schedule_history(const char* id, uint32_t limit, bm_execution_list** out, bm_error* error);
 BM_API int32_t __cdecl bm_schedule_set_secret(const char* id, const char* password, bm_error* error);
 BM_API int32_t __cdecl bm_scheduler_start(bm_error* error);
 BM_API int32_t __cdecl bm_scheduler_stop(bm_error* error);

@@ -29,6 +29,12 @@ TEST_F(FileFixture, ScheduleRevisionAndAtomicSave) {
     ASSERT_EQ(loaded.configs.size(), 1u);
     EXPECT_EQ(serializeConfig(loaded.configs[0]), serializeConfig(config));
     auto path = root + "/schedules.ini";
+    auto modern = get(path);
+    put(path, modern.substr(0, modern.size() - 6) + "\n");
+    auto legacy = second.load().configs.at(0);
+    EXPECT_FALSE(legacy.singleFile);
+    EXPECT_TRUE(legacy.credential.empty());
+    put(path, modern);
     auto lock = fs.openRead(path);
     auto original = get(path);
     EXPECT_THROW(store.save({}, 1), Error);

@@ -83,17 +83,28 @@ TEST_F(FileFixture, CliScheduleLifecycle) {
         env.insert("LOCALAPPDATA", base);
         process.setProcessEnvironment(env);
         process.start(QString::fromStdWString(cli.wstring()), args);
+        if (args.contains("--password-stdin")) process.write("session-test-key\n");
+        process.closeWriteChannel();
         EXPECT_TRUE(process.waitForFinished(10000));
         EXPECT_EQ(process.exitCode(), expected) << process.readAllStandardError().constData();
         return QString::fromUtf8(process.readAllStandardOutput());
     };
-    auto output = run({"schedule", "add", "--task-name", "日常", "--source", base + "/src",
-                       "--archive-dir", base + "/out", "--interval", "60", "--encrypted"});
+    put(root + "/src/data", "file-content");
+    auto output = run({"schedule", "add", "--task-name", "日常", "--source", base + "/src/data",
+                       "--archive-dir", base + "/out", "--interval", "60", "--encrypted", "--password-stdin"});
     auto id = output.left(36);
     ASSERT_EQ(id.size(), 36);
     EXPECT_TRUE(run({"schedule", "list"}).contains(id));
     run({"schedule", "remove", "--id", id, "--revision", "0"}, 1);
-    run({"schedule", "remove", "--id", id, "--revision", "1"});
+    run({"schedule", "stop", "--id", id});
+    EXPECT_TRUE(run({"schedule", "list"}).contains("未启动"));
+    run({"schedule", "execute", "--id", id});
+    EXPECT_TRUE(run({"schedule", "log", "--id", id}).contains("备份成功"));
+    EXPECT_TRUE(run({"schedule", "list"}).contains("未启动"));
+    run({"schedule", "start", "--id", id});
+    EXPECT_TRUE(run({"schedule", "list"}).contains("已启动"));
+    run({"schedule", "remove", "--id", id, "--revision", "3"});
+    EXPECT_EQ(fs.enumerate(root + "/out").size(), 1u);
     EXPECT_FALSE(run({"schedule", "list"}).contains(id));
     run({"schedule", "log"});
     run({"schedule", "add", "--password", "forbidden"}, 2);

@@ -70,10 +70,10 @@ public:
                       << "--include-path --exclude-path --name --type file|dir|symlink|hardlink|pipe|device|socket\n"
                       << "--after --before (UTC YYYY-MM-DD 或 YYYY-MM-DDThh:mm:ss) --min-size --max-size --owner\n"
                       << "还原可选 --metadata none|best-effort|strict。加密或解密请用 --password-stdin。\n"
-                      << "schedule add|update --task-name 名称 --source 目录 --archive-dir 目录 --interval 秒\n"
+                      << "schedule add|update --task-name 名称 --source 文件或目录 --archive-dir 目录 --interval 秒 [--disabled] [--password-stdin]\n"
                       << "  [--prefix 前缀] [--first Unix秒] [--max-count 份数] [--max-age-days 天数]\n"
                       << "  [--disabled] [--encrypted] [--revision 版本] 支持备份的筛选、覆盖和压缩选项\n"
-                      << "schedule list|log | schedule remove --id UUID | schedule run [--id UUID --password-stdin]\n"
+                      << "schedule list | log [--id UUID] | start|stop|execute|remove --id UUID | run\n"
                       << "更新时提供 --id UUID 和完整任务参数。实时监测使用 realtime run --watch 目录 --archive-dir 目录\n"
                       << "默认生成唯一文件名，按 Ctrl+C 取消。\n";
             return 0;

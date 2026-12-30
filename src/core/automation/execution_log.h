@@ -11,6 +11,8 @@ struct ExecutionRecord {
     ErrorCode code{};
     std::string message, archive;
     FileId identity{};
+    int64_t started{};
+    bool immediate{};
 };
 
 class ExecutionLog {
@@ -27,6 +29,6 @@ private:
 
 std::string archiveName(const ScheduleConfig& config, int64_t now);
 ExecutionRecord runAutomatic(const ScheduleConfig& config, std::string_view password,
-                             BackupService& backups, ProgressReporter& progress);
+                             BackupService& backups, ProgressReporter& progress, CancelToken* token = nullptr);
 
 } // namespace bm

@@ -20,21 +20,24 @@ std::string archiveName(const ScheduleConfig& c, int64_t now) {
 }
 
 ExecutionRecord runAutomatic(const ScheduleConfig& c, std::string_view password,
-                             BackupService& backups, ProgressReporter& progress) {
+                             BackupService& backups, ProgressReporter& progress, CancelToken* token) {
     ExecutionRecord result;
     result.taskId = c.taskId;
+    result.started = std::time(nullptr);
     try {
         if (c.encrypted && password.empty()) throw Error(ErrorCode::PASSWORD, "缺少会话密码");
         CancelToken cancel;
-        // 配置保存后源目录可能被替换，执行期间仍只接受普通目录。
-        auto sourceLock = FileSystemAdapter{}.lockDirectory(c.sourceRoot, FILE_LIST_DIRECTORY);
+        FileSystemAdapter disk;
+        if (disk.fileInfo(c.sourceRoot).type != (c.singleFile ? EntryType::REGULAR : EntryType::DIRECTORY))
+            throw Error(ErrorCode::CONFLICT, "备份源类型已改变，请重新编辑任务");
+        auto sourceLock = c.singleFile ? disk.openRead(c.sourceRoot) : disk.lockDirectory(c.sourceRoot, FILE_LIST_DIRECTORY);
         BackupOptions options{c.sourceRoot, archiveName(c, std::time(nullptr)), c.overwrite, c.filter};
         options.archive.compression = c.compression;
         if (c.encrypted) {
             options.archive.cipher = CipherAlgo::AES_256_CBC;
             options.archive.password = password;
         }
-        auto saved = backups.backup(options, progress, cancel);
+        auto saved = backups.backup(options, progress, token ? *token : cancel);
         result.archive = saved.archivePath;
         result.identity = saved.identity;
         result.message = "备份成功";
@@ -60,7 +63,7 @@ void ExecutionLog::append(ExecutionRecord record) {
     std::ostringstream line;
     line << record.time << ' ' << std::quoted(record.taskId) << ' ' << int(record.code)
          << ' ' << std::quoted(record.message) << ' ' << std::quoted(record.archive)
-         << ' ' << record.identity.first << ' ' << record.identity.second << '\n';
+         << ' ' << record.identity.first << ' ' << record.identity.second << ' ' << record.started << ' ' << record.immediate << '\n';
     auto bytes = line.str();
     UserLock processLock(L"log");
     FileSystemAdapter disk;
@@ -101,7 +104,7 @@ std::vector<ExecutionRecord> ExecutionLog::history() const {
         int code{};
         if (in.eof() || !(row >> r.time >> std::quoted(r.taskId) >> code >> std::quoted(r.message)
                   >> std::quoted(r.archive) >> r.identity.first >> r.identity.second) ||
-            row.peek() != EOF || code < 0 || code > int(ErrorCode::INTERNAL)) continue;
+            (row.peek() != EOF && (!(row >> r.started >> r.immediate) || row.peek() != EOF)) || code < 0 || code > int(ErrorCode::INTERNAL)) continue;
         r.code = ErrorCode(code);
         records.push_back(std::move(r));
     }

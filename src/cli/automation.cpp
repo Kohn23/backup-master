@@ -7,6 +7,7 @@
 #include <memory>
 #include <filesystem>
 #include <atomic>
+#include <thread>
 #include <vector>
 #include <charconv>
 
@@ -23,14 +24,14 @@ int status(int code, const bm_error& error) {
     return !code ? 0 : code == BM_ERR_INVALID_ARG ? 2 : 1;
 }
 
-int listLog() {
+int listLog(const char* id = nullptr) {
     bm_execution_list* records{};
     bm_error error{};
-    int code = bm_execution_log_recent(50, &records, &error);
+    int code = bm_schedule_history(id, 50, &records, &error);
     if (code) return status(code, error);
     for (uint64_t i = 0; i < records->count; ++i) {
         auto& r = records->items[i];
-        std::cout << r.time << " " << r.task_id << " " << r.message << " " << r.archive << '\n';
+        std::cout << (r.immediate ? "立即 " : "自动 ") << r.started << " -> " << r.time << " " << r.task_id << " " << r.message << " " << r.archive << '\n';
     }
     bm_free(records);
     return 0;
@@ -110,16 +111,39 @@ int automatic(int argc, wchar_t** argv) {
         auto code = bm_schedule_list(&list, &error);
         if (code) return status(code, error);
         std::cout << "配置版本 " << list->revision << '\n';
+        if (!list->host_running) std::cout << "没有后台进程，请打开图形界面或运行 schedule run。\n";
         for (uint64_t i = 0; i < list->count; ++i) {
             auto& item = list->items[i];
-            std::cout << item.task_id << " " << item.name << " " << item.source_root << " -> " << item.archive_dir
+            std::cout << item.task_id << " " << item.name << " "
+                      << (item.running ? "备份中" : item.credential_error ? "未启动（请补录密码）" :
+                          item.enabled ? "已启动" : "未启动")
+                      << (item.single_file ? " 文件 " : " 目录 ") << item.source_root << " -> " << item.archive_dir
                       << " 周期 " << item.interval_seconds << " 秒 下次 " << item.next_run << " " << item.last_status << '\n';
         }
         bm_free(list);
         return 0;
     }
-    if (stdinSecret && action != L"run") throw std::invalid_argument("password");
+    if (stdinSecret && action != L"run" && action != L"add" && action != L"update")
+        throw std::invalid_argument("password");
     auto id = args["--id"];
+    if (!id.empty() && action == L"log") return listLog(id.c_str());
+    if (!id.empty() && action == L"execute") {
+        stopping = false;
+        if (!SetConsoleCtrlHandler(stopRun, TRUE)) return 1;
+        std::atomic<bool> done{};
+        std::thread monitor([&] {
+            while (!done) {
+                if (stopping) bm_schedule_cancel(id.c_str(), nullptr);
+                Sleep(50);
+            }
+        });
+        int code = bm_schedule_execute(id.c_str(), &error);
+        done = true;
+        monitor.join();
+        SetConsoleCtrlHandler(stopRun, FALSE);
+        if (!code) std::cout << "备份成功\n";
+        return status(code, error);
+    }
     bm_schedule_config c{};
     c.struct_size = sizeof(c);
     c.task_id = id.c_str();
@@ -146,6 +170,12 @@ int automatic(int argc, wchar_t** argv) {
         if (stdinSecret) password.readPasswordStdin();
         return foreground(realtime, c, password, id);
     }
+    Password saved;
+    if (stdinSecret) {
+        saved.readPasswordStdin();
+        c.password = saved.get();
+    }
+    if (action == L"add" && encrypted && !stdinSecret) throw std::invalid_argument("password");
     uint64_t revision{};
     if (args.count("--revision")) revision = numeric(args.at("--revision"), UINT64_MAX);
     else {
@@ -156,7 +186,10 @@ int automatic(int argc, wchar_t** argv) {
         bm_free(list);
     }
     int code;
-    if (action == L"add") {
+    if ((action == L"start" || action == L"stop") && !id.empty()) {
+        code = bm_schedule_set_enabled(id.c_str(), action == L"start", revision, &error);
+        if (!code) ++revision;
+    } else if (action == L"add") {
         char created[37]{};
         code = bm_schedule_create(&c, revision, created, &revision, &error);
         if (!code) std::cout << created << '\n';
@@ -165,6 +198,13 @@ int automatic(int argc, wchar_t** argv) {
     } else if (action == L"remove" && !id.empty()) {
         code = bm_schedule_remove(id.c_str(), revision, &revision, &error);
     } else throw std::invalid_argument("action");
+    if (!code && action != L"stop" && action != L"remove" && !disabled) {
+        bm_schedule_list_result* current{};
+        if (!bm_schedule_list(&current, nullptr)) {
+            if (!current->host_running) std::cout << "计划已保存，需打开图形界面或运行 schedule run 才能自动执行。\n";
+            bm_free(current);
+        }
+    }
     if (!code) std::cout << "保存成功，配置版本 " << revision << '\n';
     return status(code, error);
 }
